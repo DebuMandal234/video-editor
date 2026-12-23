@@ -4474,17 +4474,26 @@ const GFX = (() => {
     return { x: C.x + Z.x * C.w, y: C.y + Z.y * C.h, w: C.w * Z.w, h: C.h * Z.h };
   }
   function zoomView(zooms, t) {
-    const act = (zooms || []).filter(z => t >= z.start && t <= z.start + z.dur).sort((a, b) => a.start - b.start), Z = act[0];
-    if (!Z) return null;
-    const st = (z, lt2) => { const P = poseAt(z, lt2 ?? (t - z.start), 'scale'); return { s: P.s, x: P.x, y: P.y }; }, base = { s: 1, x: 0.5, y: 0.5 };
+    const cur = zoomState(zooms || [], t, 0);
+    if (!cur || cur.s <= 1.001) return null;
+    const w = 1 / cur.s; return { x: clamp(cur.x - w / 2, 0, 1 - w), y: clamp(cur.y - w / 2, 0, 1 - w), w, h: w };
+  }
+  // zoom over zoom: the zoom on the top row wins while it is on; it eases in from the zoom under it and back to it when it ends
+  function zoomState(zooms, t, depth) {
+    const base = { s: 1, x: 0.5, y: 0.5 };
+    const act = zooms.filter(z => t >= z.start && t <= z.start + z.dur);
+    if (!act.length || depth > 6) return base;
+    const Z = act.slice().sort((a, b) => ((a.lane || 0) - (b.lane || 0)) || (b.start - a.start))[0];
+    const st = (z, lt2) => { const P = poseAt(z, lt2 ?? (t - z.start), 'scale'); return { s: P.s, x: P.x, y: P.y }; };
     const mix = (a, b, p) => ({ s: Math.exp(Math.log(a.s) + (Math.log(b.s) - Math.log(a.s)) * p), x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p });
-    const prev = zooms.find(z => z !== Z && Math.abs(z.start + z.dur - Z.start) < 0.06), next = zooms.find(z => z !== Z && Math.abs(Z.start + Z.dur - z.start) < 0.06);
+    const same = z => (z.lane || 0) === (Z.lane || 0);
+    const prev = zooms.find(z => z !== Z && same(z) && Math.abs(z.start + z.dur - Z.start) < 0.06), next = zooms.find(z => z !== Z && same(z) && Math.abs(Z.start + Z.dur - z.start) < 0.06);
+    const rest = zooms.filter(z => z !== Z), under = () => zoomState(rest, t, depth + 1);
     const ein = Math.max(0.05, Z.ein ?? 0.7), eout = Math.max(0.05, Z.eout ?? 0.7);
     let cur = st(Z); const pin = eInOut(clamp((t - Z.start) / ein));
-    if (pin < 1) cur = mix(prev ? st(prev, prev.dur) : base, cur, pin);
-    if (!next) { const pout = eInOut(clamp((Z.start + Z.dur - t) / eout)); if (pout < 1) cur = mix(base, cur, pout); }
-    if (cur.s <= 1.001) return null;
-    const w = 1 / cur.s; return { x: clamp(cur.x - w / 2, 0, 1 - w), y: clamp(cur.y - w / 2, 0, 1 - w), w, h: w };
+    if (pin < 1) cur = mix(prev ? st(prev, prev.dur) : under(), cur, pin);
+    if (!next) { const pout = eInOut(clamp((Z.start + Z.dur - t) / eout)); if (pout < 1) cur = mix(under(), cur, pout); }
+    return cur;
   }
   /* ---------------- exit animations: how an item leaves ----------------
      The item is drawn once (frozen at the moment it starts leaving) into a picture, then that picture is
