@@ -287,6 +287,8 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <button class="btn" id="zoomB" title="Zoom into one spot of the video at the white line"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></svg>Zoom</button>
       <button class="btn" id="azoomB" title="Find where you type or click and zoom in automatically"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/></svg>Auto-zoom</button>
       <button class="btn" id="canvasB" title="A coloured background — change colours over time"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 16l5-4 4 3 4-5 5 6"/></svg>Canvas</button>
+      <button class="btn" id="markB" title="Put a mark at the white line (key M). Click a mark to jump to it, drag it to move it, double-click it to remove it">📍 Mark</button>
+      <button class="btn" id="markSelB" title="Select the part between the two marks around the white line, then press Delete">⇤⇥ Select between marks</button>
       <button class="btn" id="splitScrB" title="Show 2 or 3 videos at once"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>Split screen</button>
       <span class="hint" id="tlhint">Drag the ruler to select a part · drag blocks up/down to put them on another track</span>
       <div id="rangeBar" style="display:none;align-items:center;gap:6px;margin-left:10px">
@@ -4402,7 +4404,7 @@ const GFX = (() => {
   function drawPip(ctx, p, lt, src, sw, sh, W, H) {
     if (lt < 0 || lt > p.dur) return;
     const r = pipRect(p, W, H, sw, sh, lt), S = W / RW, D = 0.45;
-    const inP = clamp(lt / D), outP = clamp((p.dur - lt) / D), e = eBack(inP), eo = eOut(outP);
+    const inP = p.joinIn ? 1 : clamp(lt / D), outP = p.joinOut ? 1 : clamp((p.dur - lt) / D), e = eBack(inP), eo = eOut(outP);
     ctx.save(); if (p.parent) parentFx(ctx, p, lt, W, H); ctx.globalAlpha = (p.anim === 'none' ? 1 : Math.min(eOut(inP), eo)) * parentAlpha(p, lt);
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2; ctx.translate(cx, cy);
     if (p.anim === 'pop') { const s = (0.4 + 0.6 * e) * (0.85 + 0.15 * eo); ctx.scale(s, s); }
@@ -6835,6 +6837,7 @@ function drawTimeline() {
     c.fillStyle = '#fff'; c.font = '600 12px Segoe UI, system-ui'; c.textBaseline = 'top';
     if (w > 60) c.fillText((m ? m.name.replace(/\.[^.]+$/, '') : 'missing') + '  ·  ' + fmt(clen(cl)) + (SPD(cl) !== 1 ? `  ·  ${SPD(cl)}× ${SPD(cl) < 1 ? 'slow motion' : 'fast'}` : '') + (cl.detached ? '  ·  sound on Voice track' : ''), x + 10, y + 7, w - 20);
     c.restore();
+    if (cl.cutMark) cutMarkAt(c, x, y, h);
     const isSel = sel && sel.type === 'clip' && sel.id === cl.id;
     rrect(c, x + 1, y, w - 2, h, 9); c.strokeStyle = isSel ? '#ffffff' : '#ffffff22'; c.lineWidth = isSel ? 2.5 : 1; c.stroke();
     if (isSel) { c.fillStyle = '#fff'; rrect(c, x + 3, y + h / 2 - 14, 5, 28, 3); c.fill(); rrect(c, x + w - 8, y + h / 2 - 14, 5, 28, 3); c.fill(); }
@@ -6866,6 +6869,7 @@ function drawTimeline() {
       else label = (C.key === 'voice' ? '🎙 Voice' : '♪ ' + (m ? m.name : 'music')) + '  ·  ' + Math.round(o.vol * 100) + '%' + (C.key === 'voice' && !m?.vbuf ? '  ·  loading…' : '');
       c.fillText(label, x + 8, y + (C.key === 'voice' || C.key === 'music' ? 11 : h / 2 + 1));
       c.restore();
+      if (o.cutMark) cutMarkAt(c, x, y, h);
       const inMulti = (ui.multi || []).includes(o.id); rrect(c, x, y, w, h, 7); c.strokeStyle = isSel ? '#fff' : inMulti ? '#22d3ee' : '#ffffff30'; c.lineWidth = isSel || inMulti ? 2.5 : 1; c.stroke();
       if (inMulti) { c.save(); c.fillStyle = '#22d3ee'; c.beginPath(); c.arc(x + w - 9, y + 9, 5, 0, 7); c.fill(); c.restore(); }
     }
@@ -6893,6 +6897,10 @@ function drawTimeline() {
     c.fillStyle = '#8f97a8'; c.fillText(fmt(t, step < 1), x + 4, RUL / 2 - 2);
     for (let k = 1; k < 5; k++) { const xx = Math.round(tlX(t + step * k / 5)) + 0.5; c.fillStyle = '#262a35'; c.fillRect(xx, RUL - 5, 1, 5); }
   }
+  for (const k of proj.marks || []) { const mx = Math.round(tlX(k.t)) + 0.5; if (mx < LBL || mx > W) continue;
+    c.fillStyle = k.col || '#facc15'; c.globalAlpha = 0.5; c.fillRect(mx - 0.5, RUL, 1.5, H - RUL); c.globalAlpha = 1;
+    c.beginPath(); c.moveTo(mx, RUL); c.lineTo(mx - 7, RUL - 9); c.lineTo(mx - 7, 2); c.lineTo(mx + 30, 2); c.lineTo(mx + 30, RUL - 9); c.lineTo(mx + 7, RUL - 9); c.closePath(); c.fill();
+    c.fillStyle = '#1a1300'; c.font = '700 10.5px Segoe UI, system-ui'; c.textBaseline = 'middle'; c.fillText(k.name || '📍', mx - 4, (RUL - 9) / 2 + 2); }
   if (ui.range) {
     const ra = tlX(ui.range.a), rb = tlX(ui.range.b);
     c.fillStyle = 'rgba(34,211,238,0.13)'; c.fillRect(ra, RUL, rb - ra, H - RUL);
@@ -6936,8 +6944,18 @@ function hitTl(x, y) {
   }
   return { kind: 'empty' };
 }
+function cutMarkAt(c, x, y, h) {    // a small red scissors where a part was deleted and the two sides were joined
+  c.save(); c.fillStyle = '#ef4444'; c.fillRect(x - 1, y, 2.5, h); c.beginPath(); c.arc(x + 0.25, y + 8, 7, 0, 7); c.fill();
+  c.fillStyle = '#fff'; c.font = '700 9px Segoe UI, system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('✂', x + 0.25, y + 8.5); c.restore(); }
+function addMark(t = ui.t) { proj.marks = proj.marks || []; t = +t.toFixed(3); if (proj.marks.some(k => Math.abs(k.t - t) < 0.05)) return toast('There is already a mark here');
+  const n = proj.marks.length + 1; proj.marks.push({ id: uid('k'), t, name: 'M' + n }); proj.marks.sort((p, q) => p.t - q.t); proj.marks.forEach((k, i) => { if (/^M\d+$/.test(k.name)) k.name = 'M' + (i + 1); });
+  commit(); ui.dirtyTl = true; toast('📍 Mark added at ' + fmt(t) + ' — add another one, then press “Select between marks”'); }
+function selectBetweenMarks() { const ks = (proj.marks || []).map(k => k.t).sort((p, q) => p - q); if (ks.length < 2) return toast('Add two marks first: put the white line at the start and press 📍 Mark (or M), then at the end');
+  let a = null, b = null; for (let i = 0; i < ks.length - 1; i++) if (ui.t >= ks[i] - 0.01 && ui.t <= ks[i + 1] + 0.01) { a = ks[i]; b = ks[i + 1]; break; }
+  if (a == null) { a = ks[0]; b = ks[1]; } ui.range = { a, b }; updateRangeBar(); ui.dirtyTl = true; toast('Selected ' + fmt(b - a) + ' between the marks — press Delete to remove it'); }
 function snapPoints(except) {
   const p = [0, ui.t, videoEnd()]; layoutClips();
+  for (const k of proj.marks || []) p.push(k.t);
   for (const c of proj.clips) p.push(c.start);
   for (const g of proj.gfx) if (g !== except) p.push(g.start, g.start + g.dur);
   for (const s of proj.sounds) if (s !== except) p.push(s.start);
@@ -6955,6 +6973,9 @@ tl.addEventListener('pointerdown', e => {
   const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let h = hitTl(x, y);
   if (!h) return; tl.setPointerCapture(e.pointerId);
   if (h.kind === 'vscroll') { const sb = rows.sb; if (y < sb.y || y > sb.y + sb.h) ui.vs = clamp((y - RUL - sb.h / 2) / (sb.trackH - sb.h) * maxVs(), 0, maxVs()); drag = { kind: 'vscroll', y0: y, v0: ui.vs }; ui.dirtyTl = true; return; }
+  if (h.kind === 'ruler') { const k = (proj.marks || []).find(k => x >= tlX(k.t) - 8 && x <= tlX(k.t) + 31);
+    if (k) { if (e.detail >= 2 || e.button === 2) { proj.marks = proj.marks.filter(z => z !== k); commit(); ui.dirtyTl = true; toast('Mark removed'); return; }
+      drag = { kind: 'mark', k, x0: x, moved: false }; return; } }
   if (h.kind === 'ruler' && ui.range) {
     for (const k of ['a', 'b']) if (Math.abs(x - tlX(ui.range[k])) < 7) { drag = { kind: 'redge', k }; return; }
   }
@@ -6990,6 +7011,7 @@ tl.addEventListener('pointermove', e => {
     if (Math.abs(x - drag.x0) > 5) { drag.ranged = true; ui.range = { a: Math.min(drag.t0, t), b: Math.max(drag.t0, t) }; updateRangeBar(); }
     seek(t); return;
   }
+  if (drag.kind === 'mark') { if (Math.abs(x - drag.x0) > 3) drag.moved = true; if (drag.moved) { drag.k.t = +clamp(snap(tlT(x)), 0, totalDur()).toFixed(3); ui.dirtyTl = true; } return; }
   if (drag.kind === 'redge') { const t = clamp(snap(tlT(x)), 0, totalDur()); ui.range[drag.k] = t;
     if (ui.range.a > ui.range.b) { const z = ui.range.a; ui.range.a = ui.range.b; ui.range.b = z; drag.k = drag.k === 'a' ? 'b' : 'a'; }
     seek(t); updateRangeBar(); return; }
@@ -7036,6 +7058,7 @@ tl.addEventListener('pointermove', e => {
   dirty();
 });
 tl.addEventListener('pointerup', () => {
+  if (drag && drag.kind === 'mark') { if (drag.moved) { proj.marks.sort((p, q) => p.t - q.t); commit(); } else seek(drag.k.t); drag = null; ui.dirtyTl = true; return; }
   if (drag && drag.kind === 'rscrub' && !drag.ranged && ui.range) { ui.range = null; updateRangeBar(); }
   if (ui.range && ui.range.b - ui.range.a < 0.04) { ui.range = null; updateRangeBar(); }
   if (drag && drag.kind === 'clip' && drag.part === 'body' && drag.moved && drag.toLayer != null) {   // main clip → picture-in-picture layer
@@ -7500,6 +7523,14 @@ function rangeCopy(silent) {
   clipboard = JSON.parse(JSON.stringify(cb)); updateRangeBar();
   if (!silent) toast(`Copied ${fmt(L)} — move the white line and press Paste`);
 }
+// the part of a picture-in-picture after a cut: same place and size it had at that moment, later moves kept, no pop-in
+function pipTail(q, off, newStart) {
+  const P = GFX.poseAt(q, off, 'size'), f = GFX.fillAt(q, off);
+  const B = { ...q, id: uid('p'), start: newStart, in: q.in + off, dur: q.dur - off, x: P.x, y: P.y, size: P.s };
+  B.moves = (q.moves || []).filter(m => m.at + m.dur > off).map(m => ({ ...m, at: Math.max(0, +(m.at - off).toFixed(3)), dur: m.at < off ? Math.max(0.05, +(m.at + m.dur - off).toFixed(3)) : m.dur }));
+  if (f > 0.5 && !(B.moves[0] && B.moves[0].at === 0)) B.moves.unshift({ at: 0, dur: 0.01, ease: 'steady', x: P.x, y: P.y, size: P.s, fill: 1, snd: 'none' });
+  return B;
+}
 function rangeDelete(silent) {
   const r = ui.range; if (!r) return toast('First drag on the time ruler (top of the timeline) to select a part');
   const { a, b } = r, L = b - a; layoutClips(); const clips = [];
@@ -7507,7 +7538,8 @@ function rangeDelete(silent) {
     const gcut = () => { const g = c.gap || 0, g0 = cs - g; return Math.max(0, g - Math.max(0, Math.min(cs, b) - Math.max(g0, a))); };   // empty space before the clip that falls in the cut goes too
     if (ce <= a || cs >= b) { if (cs >= b && c.gap) c.gap = gcut(); clips.push(c); continue; }
     if (cs < a) clips.push({ ...c, id: uid('c'), out: c.in + (a - cs) * SPD(c), fadeOut: 0 });
-    if (ce > b) clips.push({ ...c, id: uid('c'), gap: cs < a ? 0 : gcut(), in: c.in + (b - cs) * SPD(c), fadeIn: 0 }); }
+    if (ce > b) clips.push({ ...c, id: uid('c'), gap: cs < a ? 0 : gcut(), in: c.in + (b - cs) * SPD(c), fadeIn: 0, cutMark: true }); }
+  { const L2 = b - a; for (const c of clips) void L2; }
   proj.clips = clips;
   if (proj.canvas) { const cv = []; for (const q of proj.canvas) { const qe = q.start + q.dur;
       if (qe <= a) cv.push(q); else if (q.start >= b) { q.start -= L; cv.push(q); }
@@ -7523,8 +7555,11 @@ function rangeDelete(silent) {
   const pp = [];
   for (const q of proj.pip) { const qs = q.start, qe = qs + q.dur;
     if (qe <= a) pp.push(q); else if (qs >= b) { q.start -= L; pp.push(q); }
-    else { if (qs < a) pp.push({ ...q, id: uid('p'), dur: a - qs }); if (qe > b) pp.push({ ...q, id: uid('p'), start: a, in: q.in + (b - qs), dur: qe - b }); } }
+    else { const A = qs < a ? { ...q, id: uid('p'), dur: a - qs } : null, B = qe > b ? pipTail(q, b - qs, a) : null;
+      if (A && B) { A.joinOut = true; B.joinIn = true; B.cutMark = true; }
+      if (A) pp.push(A); if (B) { if (!A) B.cutMark = true; pp.push(B); } } }
   proj.pip = pp;
+  if (proj.marks) proj.marks = proj.marks.filter(k => k.t <= a + 1e-6 || k.t >= b - 1e-6).map(k => (k.t >= b - 1e-6 ? { ...k, t: +(k.t - L).toFixed(3) } : k)).filter((k, i, arr) => !arr.some((z, j) => j < i && Math.abs(z.t - k.t) < 0.05));
   proj.gfx = proj.gfx.filter(g => !(g.start >= a - 1e-6 && g.start + g.dur <= b + 1e-6));
   for (const g of proj.gfx) { const e = g.start + g.dur;
     if (g.start >= b) g.start -= L; else if (g.start >= a) { g.dur = e - b; g.start = a; } else if (e > a) g.dur -= Math.min(e, b) - a; g.dur = Math.max(0.5, g.dur); }
@@ -9415,6 +9450,7 @@ async function changePasteFolder() { try { const dir = await showDirectoryPicker
 $('#importBig').onclick = pickFiles;
 $('#fileIn').onchange = e => { importFiles([...e.target.files].map(f => ({ file: f }))); e.target.value = ''; };
 $('#playbtn').onclick = togglePlay;
+$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks;
 $('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? rangeDelete() : deleteSel(); $('#silB').onclick = pausesDialog;
 $('#undoB').onclick = undo; $('#redoB').onclick = redo; $('#exportB').onclick = exportDialog;
 $('#zoomB').onclick = addZoom; $('#azoomB').onclick = autoZoomDialog; $('#splitScrB').onclick = splitDialog;
@@ -9523,6 +9559,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'i' && !ctrl) { const e2 = ui.range ? ui.range.b : totalDur(); ui.range = { a: ui.t, b: Math.max(ui.t + 0.1, e2) }; updateRangeBar(); }
   else if (k === 'o' && !ctrl) { const a2 = ui.range ? ui.range.a : 0; ui.range = ui.t - a2 > 0.05 ? { a: a2, b: ui.t } : null; updateRangeBar(); }
   else if (k === 's' && !ctrl) splitAt();
+  else if (k === 'm' && !ctrl) addMark();
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); ui.range ? rangeDelete() : deleteSel(); }
   else if (k === 'arrowleft') { e.preventDefault(); seek(ui.t - (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'arrowright') { e.preventDefault(); seek(ui.t + (e.shiftKey ? 1 : 1 / fps0())); }
