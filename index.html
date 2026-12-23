@@ -6534,38 +6534,49 @@ function resizePreview() {
   if (pv.width !== iw || pv.height !== ih) { pv.width = iw; pv.height = ih; fcache.width = iw; fcache.height = ih; }
   dirty();
 }
-function mediaEl(m) {
-  if (m.el) return m.el;
+function makeVid(m, gainKey) {
   const v = document.createElement('video'); v.preload = 'auto'; v.src = m.url; v.playsInline = true;
   v.addEventListener('seeked', () => { ui.dirtyPv = true; }); v.addEventListener('loadeddata', () => { ui.dirtyPv = true; });
-  try { const src = actx.createMediaElementSource(v); m.gain = actx.createGain(); src.connect(m.gain).connect(voiceBus); } catch (e) {}
-  m.el = v; return v;
+  try { const src = actx.createMediaElementSource(v); if (!m[gainKey]) m[gainKey] = actx.createGain(), m[gainKey].connect(voiceBus); src.connect(m[gainKey]); } catch (e) {}
+  return v;
 }
+// two players per recording: while one plays, the other is already waiting at the next part, so joins after a delete play without a stop
+function mediaEl(m, alt) { const k = alt ? 'el2' : 'el'; return m[k] || (m[k] = makeVid(m, 'gain')); }
+function otherEl(m, el) { return el === m.el ? mediaEl(m, true) : mediaEl(m); }
 let active = null;     // {c, el}
-function pipEl(m) {
-  if (m.pel) return m.pel;
-  const v = document.createElement('video'); v.preload = 'auto'; v.src = m.url; v.playsInline = true;
-  v.addEventListener('seeked', () => { ui.dirtyPv = true; }); v.addEventListener('loadeddata', () => { ui.dirtyPv = true; });
-  try { const src = actx.createMediaElementSource(v); m.pgain = actx.createGain(); src.connect(m.pgain).connect(voiceBus); } catch (e) {}
-  m.pel = v; return v;
+function pipEl(m, slot) { const k = slot ? 'pel2' : 'pel'; return m[k] || (m[k] = makeVid(m, 'pgain')); }
+function pipSlot(q) {      // a part that continues straight after another part of the same recording uses the other player
+  let n = 0, cur = q;
+  while (cur && cur.joinIn && n < 50) { const prev = proj.pip.find(o => o !== cur && o.joinOut && o.mediaId === cur.mediaId && Math.abs(o.start + o.dur - cur.start) < 0.02); if (!prev) break; cur = prev; n++; }
+  return n % 2;
 }
+function pipElFor(q) { const m = mediaById(q.mediaId); return m ? pipEl(m, pipSlot(q)) : null; }
 function syncPips(playing) {
+  const used = new Set();
   for (const q of proj.pip || []) {
     const m = mediaById(q.mediaId); if (!m || m.kind !== 'video') continue;
-    const on = ui.t >= q.start && ui.t < q.start + q.dur, el = pipEl(m), want = q.in + ui.t - q.start;
+    const on = ui.t >= q.start && ui.t < q.start + q.dur; if (!on) continue;
+    const el = pipElFor(q), want = q.in + ui.t - q.start; used.add(el);
     if (m.pgain) m.pgain.gain.value = q.vol ?? 1;
-    if (!on) { if (!el.paused && !(proj.pip.some(o => o !== q && o.mediaId === q.mediaId && ui.t >= o.start && ui.t < o.start + o.dur))) el.pause(); continue; }
-    if (playing) { if (el.paused) { el.currentTime = want; el.play().catch(() => {}); } else if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want; }
+    if (playing) { if (el.paused) { if (Math.abs(el.currentTime - want) > 0.05) el.currentTime = want; el.play().catch(() => {}); } else if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want; }
     else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = want; }
   }
+  for (const q of proj.pip || []) {      // pause players not in use; get the next part ready a moment early
+    const m = mediaById(q.mediaId); if (!m || m.kind !== 'video') continue;
+    const el = pipElFor(q); if (used.has(el)) continue;
+    const dt = q.start - ui.t;
+    if (playing && dt > 0 && dt < 1.5) { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - q.in) > 0.05) el.currentTime = q.in; used.add(el); }
+  }
+  for (const m of media) for (const el of [m.pel, m.pel2]) if (el && !used.has(el) && !el.paused) el.pause();
 }
 function syncVideo() {
   const c = clipAt(ui.t);
-  for (const m of media) if (m.el && (!c || m.id !== c.mediaId)) m.el.pause();
+  for (const m of media) for (const v of [m.el, m.el2]) if (v && (!c || m.id !== c.mediaId)) v.pause();
   syncPips(false);
   if (!c) { active = null; ui.dirtyPv = true; return; }
   const m = mediaById(c.mediaId); if (!m) return;
-  const el = mediaEl(m), want = c.in + (ui.t - c.start) * SPD(c);
+  const el = active && active.c === c && (active.el === m.el || active.el === m.el2) ? active.el : mediaEl(m), want = c.in + (ui.t - c.start) * SPD(c);
+  for (const v of [m.el, m.el2]) if (v && v !== el) v.pause();
   if (Math.abs(el.currentTime - want) > 0.004) el.currentTime = want;
   try { el.playbackRate = SPD(c); el.preservesPitch = true; } catch (e) {}
   active = { c, el }; ui.dirtyPv = true;
@@ -6590,8 +6601,7 @@ function compose(ctx, W, H, t) {
   for (const o of byLaneDesc([...(proj.pip || []), ...proj.gfx])) {      // same order as the Layer tracks: the top one ends up in front
     if (t < o.start || t > o.start + o.dur) continue;
     if (o.kind) { GFX.draw(ctx, o, t - o.start, { W, H, bg }); continue; }
-    const m = mediaById(o.mediaId); if (!m || !m.pel) { m && pipEl(m); continue; }
-    const el = m.pel; GFX.drawPip(ctx, o, t - o.start, el.readyState >= 2 ? el : null, el.videoWidth || m.w, el.videoHeight || m.h, W, H);
+    const m = mediaById(o.mediaId); if (!m) continue; const el = pipElFor(o); GFX.drawPip(ctx, o, t - o.start, el.readyState >= 2 ? el : null, el.videoWidth || m.w, el.videoHeight || m.h, W, H);
   }
   const tr = TRANS.at(transCuts(), t); if (tr) TRANS.apply(ctx, W, H, tr.c, tr.q);
 }
@@ -6684,7 +6694,7 @@ function startPlay() {
 }
 function stopPlay() {
   ui.playing = false; $('#playIco').innerHTML = '<path d="M8 5v14l11-7z"/>';
-  for (const m of media) { if (m.el) m.el.pause(); if (m.pel) m.pel.pause(); }
+  for (const m of media) for (const v of [m.el, m.el2, m.pel, m.pel2]) if (v) v.pause();
   for (const n of liveNodes) try { n.stop(); } catch (e) {} liveNodes = []; dirty();
 }
 function togglePlay() { ui.playing ? stopPlay() : startPlay(); }
@@ -6722,14 +6732,14 @@ function playTick() {
     if (ct >= c.out - 0.01 || el.ended) {
       const i = proj.clips.indexOf(c), n = proj.clips[i + 1];
       if (n && !(n.gap > 0.01)) {
-        const m = mediaById(n.mediaId), nel = mediaEl(m);
+        const m = mediaById(n.mediaId), nel = n.mediaId === c.mediaId ? otherEl(m, el) : mediaEl(m);
         if (nel !== el) el.pause();
         if (Math.abs(nel.currentTime - n.in) > 0.05) nel.currentTime = n.in;
         try { nel.playbackRate = SPD(n); } catch (e) {} nel.play().catch(() => {}); active = { c: n, el: nel }; setClipGain(n); ui.t = n.start;
       } else { active = null; clock = { t0: ui.t, p0: performance.now() }; }
     } else if (c.out - ct < 1.2) {                     // get the next clip ready
       const n = proj.clips[proj.clips.indexOf(c) + 1], m = n && mediaById(n.mediaId);
-      if (m && m.el !== el) { const nel = mediaEl(m); if (nel.paused && Math.abs(nel.currentTime - n.in) > 0.05) nel.currentTime = n.in; }
+      if (m && !(n.gap > 0.01)) { const nel = n.mediaId === c.mediaId ? otherEl(m, el) : mediaEl(m); if (nel !== el && nel.paused && Math.abs(nel.currentTime - n.in) > 0.05) nel.currentTime = n.in; }
     }
   } else {
     ui.t = clock.t0 + (performance.now() - clock.p0) / 1000;
