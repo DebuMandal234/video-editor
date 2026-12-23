@@ -7505,6 +7505,24 @@ async function detachAudio(list) {
   toast('Sound is now on its own Voice track — move, cut or trim it separately');
 }
 
+// picture-in-picture: the selected one, plus any others picked together with it, plus its joined parts
+function pipGroupOf(o) { const ids = new Set([o.id, ...(ui.multi || [])]); const out = (proj.pip || []).filter(q => ids.has(q.id));
+  let grew = true; while (grew) { grew = false; for (const q of proj.pip || []) if (!out.includes(q) && q.mediaId === o.mediaId && out.some(r => (r.joinOut && q.joinIn && Math.abs(r.start + r.dur - q.start) < 0.02) || (q.joinOut && r.joinIn && Math.abs(q.start + q.dur - r.start) < 0.02))) { out.push(q); grew = true; } }
+  return out; }
+async function detachPipAudio(list) {
+  list = list.filter(q => !q.detached && mediaById(q.mediaId)?.info?.audio?.codec);
+  if (!list.length) return toast('The sound is already separated');
+  toast('Separating the sound…', 60000);
+  try { for (const q of list) await decodeVoice(mediaById(q.mediaId)); } catch (e) { return toast('Could not separate the sound: ' + e.message, 5000); }
+  for (const q of list) { const id = uid('m'); proj.music.push({ id, mediaId: q.mediaId, voice: true, start: q.start, in: q.in, dur: q.dur, vol: q.vol ?? 1, fadeIn: 0, fadeOut: 0, fromPip: q.id }); q.volWas = q.vol ?? 1; q.vol = 0; q.detached = true; }
+  commit(); renderProps(); if (ui.playing) { stopPlay(); startPlay(); }
+  toast('Sound is now on its own Voice track — cut, trim or move sound and picture separately');
+}
+function reattachPipAudio(o) {
+  for (const q of pipGroupOf(o)) { proj.music = proj.music.filter(mu => mu.fromPip !== q.id); q.vol = q.volWas ?? 1; delete q.detached; }
+  commit(); renderProps(); if (ui.playing) { stopPlay(); startPlay(); } toast('The sound is back on the video');
+}
+
 /* speed of a clip, or of a selected part (slow motion). Things after it on the timeline move along. */
 function shiftAfter(t, d) { for (const arr of [proj.gfx, proj.sounds, proj.music, proj.pip || [], proj.zooms || [], proj.canvas || []]) for (const o of arr) if (o.start >= t - 1e-6) o.start = Math.max(0, o.start + d); }
 function setClipSpeed(c, v) { layoutClips(); const end = c.start + clen(c), old = clen(c); c.sp = v === 1 ? undefined : v; const d = clen(c) - old; shiftAfter(end, d); commit(); renderProps(); seek(c.start); toast(v === 1 ? 'Normal speed' : v < 1 ? `Slow motion ${v}× — press play to watch it` : `${v}× faster`); }
@@ -9150,7 +9168,10 @@ function renderProps() {
     p.appendChild(F('How it comes in', seg(o, 'anim', [['Pop', 'pop'], ['Slide', 'slide'], ['Fade', 'fade'], ['Zoom', 'zoom'], ['None', 'none']])));
     const g9 = el('div', { class: 'grid9' }); for (const y of [0.22, 0.5, 0.78]) for (const x of [0.16, 0.5, 0.84]) { const b2 = el('button'); b2.onclick = () => { o.x = x; o.y = y; commit(); dirty(); }; g9.appendChild(b2); }
     p.appendChild(F('Quick position', g9, 'Or drag it on the video.'));
-    p.appendChild(F('Its sound volume', slider(o, 'vol', 0, 2, 0.05, v => Math.round(v * 100) + '%', () => syncPips(ui.playing)), 'Set 0% if the main video already has your voice.'));
+    { const m = mediaById(o.mediaId), hasA = m && m.info && m.info.audio && m.info.audio.codec;
+      if (o.detached) p.appendChild(elc('div', { class: 'card hint' }, el('div', {}, '🎙 The sound of this video is on the <b style="color:#f9a8d4">Voice</b> track — click it there to change volume, cut, trim or move it on its own.'), el('button', { class: 'btn', style: 'margin-top:8px', onclick: () => reattachPipAudio(o) }, '↩ Put the sound back on this video')));
+      else { p.appendChild(F('Its sound volume', slider(o, 'vol', 0, 2, 0.05, v => Math.round(v * 100) + '%', () => syncPips(ui.playing)), 'Set 0% if the main video already has your voice.'));
+        if (hasA) p.appendChild(F('Sound and picture', el('button', { class: 'btn pri', onclick: () => detachPipAudio(pipGroupOf(o)) }, '✂🔊 Separate the sound from the video'), 'The sound goes to its own Voice track, so you can cut, trim, move or delete sound and picture separately.')); } }
     p.appendChild(F('Starts at (seconds)', numIn(o, 'start', 0, 36000, 0.1)));
     groupUI(p, o);
     const a = el('div', { class: 'acts' }); a.append(el('button', { class: 'btn', onclick: splitAt }, 'Split here'), el('button', { class: 'btn danger', onclick: deleteSel }, ICON.trash + 'Delete'));
