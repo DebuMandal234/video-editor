@@ -6213,7 +6213,7 @@ const EXPORT = (() => {
 
   /* plan: { clips:[{m, in, out, start, vol}], gfx:[], sfx:[{t, id, vol, dur}], music:[{m, start, in, dur, vol, fadeIn, fadeOut}], W, H, fps, bitrate, duration } */
   async function run(plan, sink, onProgress, signal) {
-    const { W, H, fps } = plan, total = plan.duration, nFrames = Math.max(1, Math.round(total * fps));
+    const { W, H, fps } = plan, OFF = plan.from || 0, total = plan.duration, nFrames = Math.max(1, Math.round(total * fps));
     const AO = !!plan.audioOnly; if (AO) plan.sfx = [];
     const vcfg = AO ? null : await pickVideoConfig(W, H, fps, plan.bitrate), acfg = AO ? null : await pickAudioConfig();
     if (!acfg && !AO) throw new Error('This browser could not create sound for the video. Please update Microsoft Edge or use Google Chrome.');
@@ -6315,7 +6315,7 @@ const EXPORT = (() => {
       if (aenc) {
         for (let o = 0; o < len; o += 4800) {
           const n = Math.min(4800, len - o), planar = new Float32Array(n * 2); planar.set(L.subarray(o, o + n), 0); planar.set(R.subarray(o, o + n), n);
-          const ad = new AudioData({ format: 'f32-planar', sampleRate: OUT_SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((t0 + o / OUT_SR) * 1e6), data: planar });
+          const ad = new AudioData({ format: 'f32-planar', sampleRate: OUT_SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((t0 - OFF + o / OUT_SR) * 1e6), data: planar });
           aenc.encode(ad); ad.close();
         }
         while (aenc.encodeQueueSize > 20) await new Promise(r => setTimeout(r, 2));
@@ -6326,7 +6326,7 @@ const EXPORT = (() => {
     if (AO) {
       for (let w0 = 0; w0 < total - 1e-6; w0 += WIN) {
         if (signal && signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
-        const w1 = Math.min(total, w0 + WIN); await audioWindow(w0, w1);
+        const w1 = Math.min(total, w0 + WIN); await audioWindow(OFF + w0, OFF + w1);
         if (onProgress) { const el = (performance.now() - t0) / 1000, p = w1 / total; onProgress({ p, elapsed: el, eta: el / p * (1 - p) }); }
       }
       for (const r of aReaders.values()) try { r.close(); } catch (e) {}
@@ -6338,12 +6338,12 @@ const EXPORT = (() => {
       let cvBg = null, cvCtx = null;
       for (let w0 = 0; w0 < total - 1e-6; w0 += WIN) {
         const w1 = Math.min(total, w0 + WIN);
-        await audioWindow(w0, w1);
+        await audioWindow(OFF + w0, OFF + w1);
         const fEnd = Math.min(nFrames, Math.round(w1 * fps));
         for (; frame < fEnd; frame++) {
           if (signal && signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
           if (failure) throw failure;
-          const T = frame / fps, c = clipAt(T);
+          const T = OFF + frame / fps, c = clipAt(T);
           ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
           let bg = null;
           if (plan.canvas && plan.canvas.length) { if (!cvBg) { cvBg = new OffscreenCanvas(W, H); cvCtx = cvBg.getContext('2d'); }
@@ -9664,12 +9664,16 @@ function exportDialog() {
       <button class="opt" data-v="high"><b>High</b><span>Great quality, smaller file</span></button>
       <button class="opt" data-v="small"><b>Small</b><span>For sharing on chat</span></button></div></div>
     <div class="field"><label>Size</label><div class="opts" id="xr">${resOpts.map(([v, a, b], i) => `<button class="opt ${i ? '' : 'on'}" data-v="${v}"><b>${a}</b><span>${b}</span></button>`).join('')}</div></div>
+    ${ui.range ? `<div class="field"><label>What to export</label><div class="opts" id="xw"><button class="opt on" data-v="part"><b>Only the selected part</b><span>${fmt(ui.range.a)} → ${fmt(ui.range.b)} · ${fmt(ui.range.b - ui.range.a)}</span></button><button class="opt" data-v="all"><b>The whole video</b><span>${fmt(totalDur())}</span></button></div></div>` : `<div class="hint" style="margin:-4px 0 10px">Tip: to export only a part, drag on the time ruler (or use 📍 Marks) to select it first.</div>`}
     <div class="card hint" id="xe"></div>
-    <div class="foot"><button class="btn" id="xmp3" title="Only the sound of your recordings, voice and music — no sound effects from graphics">🎵 Sound only (MP3)</button><span style="flex:1"></span><button class="btn" data-x>Cancel</button><button class="btn pri big" id="xgo">Choose where to save &amp; export</button></div></div>`);
-  const est = () => { const p = buildPlan(q, res); d.querySelector('#xe').innerHTML = `<b style="color:var(--txt)">${p.W}×${p.H} · ${p.fps} fps · ${fmt(p.duration)}</b><br>Estimated file size about <b style="color:var(--txt)">${fmtBytes((p.bitrate + 256000) * p.duration / 8)}</b>. Keep this tab open while it exports.`; };
+    <div class="foot"><button class="btn" id="xmp3" style="white-space:nowrap" title="Only the sound of your recordings, voice and music — no sound effects from graphics">🎵 Sound only (MP3)</button><span style="flex:1"></span><button class="btn" data-x>Cancel</button><button class="btn pri big" id="xgo">Choose where to save &amp; export</button></div></div>`);
+  const withPart = p => { if (part) { p.from = part.a; p.duration = part.b - part.a; } return p; };
+  const est = () => { const p = withPart(buildPlan(q, res)); d.querySelector('#xe').innerHTML = `<b style="color:var(--txt)">${p.W}×${p.H} · ${p.fps} fps · ${fmt(p.duration)}</b><br>Estimated file size about <b style="color:var(--txt)">${fmtBytes((p.bitrate + 256000) * p.duration / 8)}</b>. Keep this tab open while it exports.`; };
   const pick = (id, set) => d.querySelector(id).onclick = e => { const b = e.target.closest('.opt'); if (!b) return; d.querySelectorAll(id + ' .opt').forEach(x => x.classList.toggle('on', x === b)); set(b.dataset.v); est(); };
+  let part = ui.range ? { a: ui.range.a, b: ui.range.b } : null; const R0 = part;
+  if (ui.range) pick('#xw', v => part = v === 'part' ? R0 : null);
   pick('#xq', v => q = v); pick('#xr', v => res = v); est();
-  d.querySelector('#xmp3').onclick = () => exportMp3(d, safeName(d.querySelector('#xn').value).replace(/\.mp4$/i, '') + '.mp3');
+  d.querySelector('#xmp3').onclick = () => exportMp3(d, safeName(d.querySelector('#xn').value).replace(/\.mp4$/i, '') + '.mp3', part);
   d.querySelector('#xgo').onclick = async () => {
     const name = safeName(d.querySelector('#xn').value).replace(/\.mp4$/i, '') + '.mp4';
     let sink, handle = null;
@@ -9678,12 +9682,12 @@ function exportDialog() {
       catch (e) { if (e.name === 'AbortError') return; }
     }
     if (handle) sink = EXPORT.fileSink(await handle.createWritable()); else sink = EXPORT.memorySink();
-    runExport(d, buildPlan(q, res), sink, handle ? handle.name : name);
+    runExport(d, withPart(buildPlan(q, res)), sink, handle ? handle.name : name);
   };
 }
 // the sound of the whole project as one MP3: main video and picture-in-picture recordings, voice track, music and any MP3 you added — not the sound effects of graphics
-async function exportMp3(d, name) {
-  const plan = buildPlan('small', 'orig'); plan.audioOnly = true; plan.kbps = 192;
+async function exportMp3(d, name, part) {
+  const plan = buildPlan('small', 'orig'); plan.audioOnly = true; plan.kbps = 192; if (part) { plan.from = part.a; plan.duration = part.b - part.a; }
   d.locked = true; const ac = new AbortController();
   d.querySelector('.dlg').innerHTML = `<h2>Making the MP3…</h2><div class="sub">${name} · ${fmt(plan.duration)} · 192 kbps stereo</div>
     <div class="pbar"><i id="xp"></i></div><div class="pstat"><span id="xpct">Starting…</span><span id="xeta"></span></div>
