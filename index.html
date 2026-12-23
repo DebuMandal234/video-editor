@@ -216,6 +216,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .menu-pop button:hover{background:#262b3a}
 
 #cartOv{position:fixed;inset:0;z-index:910;background:#f4f5fb;display:none}#cartOv.on{display:block}#cartHost,#cartHost iframe{width:100%;height:100%;border:0;display:block}
+.grid9 button.on{background:var(--acc);border-color:var(--acc)}
 </style></head>
 <body>
 <div id="app">
@@ -4369,7 +4370,16 @@ const GFX = (() => {
     if (p.shape === 'circle' || p.shape === 'square' || p.shape === 'hex') return 1;
     return PIP_ASPECT[p.aspect] || (sw && sh ? sw / sh : 16 / 9);
   }
+  function fillAt(p, lt) {      // 0 = normal box, 1 = fills the whole video (a move can grow it to full screen and back)
+    if (lt == null) return 0; let f = 0;
+    for (const m of [...(p.moves || [])].sort((a, b) => a.at - b.at)) { if (lt < m.at) break; const q = (EASE[m.ease] || EASE.smooth)(clamp((lt - m.at) / Math.max(0.05, m.dur))); f += ((m.fill ? 1 : 0) - f) * q; }
+    return f;
+  }
   function pipRect(p, W, H, sw, sh, lt) {
+    const R0 = pipRect0(p, W, H, sw, sh, lt), f = fillAt(p, lt); if (f <= 0.001) return R0;
+    return { x: R0.x * (1 - f), y: R0.y * (1 - f), w: R0.w + (W - R0.w) * f, h: R0.h + (H - R0.h) * f, fill: f };
+  }
+  function pipRect0(p, W, H, sw, sh, lt) {
     const P = lt == null ? { x: p.x, y: p.y, s: p.size } : poseAt(p, lt, 'size');
     if (p.box) { const k = P.s / (p.boxS || p.size || 1); const w = p.box[0] * W * k, h = p.box[1] * H * k; return { x: P.x * W - w / 2, y: P.y * H - h / 2, w, h }; }
     const ar = pipAspect(p, sw, sh), w = P.s * W * (ar < 1 ? Math.sqrt(ar) : 1), h = w / ar;     // tall frames keep a similar area
@@ -4377,6 +4387,8 @@ const GFX = (() => {
   }
   function pipPath(ctx, p, r, S) {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2; ctx.beginPath();
+    if (r.fill) { const r0 = p.shape === 'circle' || p.shape === 'pill' || p.shape === 'hex' || p.shape === 'blob' ? Math.min(r.w, r.h) / 2 : p.shape === 'rect' ? 0 : (p.radius ?? 24) * S;
+      ctx.roundRect(r.x, r.y, r.w, r.h, Math.max(0, Math.min(r0 * (1 - r.fill), r.w / 2, r.h / 2))); return; }
     if (p.shape === 'circle') ctx.ellipse(cx, cy, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
     else if (p.shape === 'pill') ctx.roundRect(r.x, r.y, r.w, r.h, Math.min(r.w, r.h) / 2);
     else if (p.shape === 'hex') { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; const X = cx + Math.cos(a) * r.w / 2, Y = cy + Math.sin(a) * r.h / 2; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.closePath(); }
@@ -4398,7 +4410,8 @@ const GFX = (() => {
     else if (p.anim === 'zoom') { const s = 1 + (1 - eOut(inP)) * 0.25; ctx.scale(s, s); }
     ctx.translate(-cx, -cy);
     const path = () => pipPath(ctx, p, r, S);
-    if (p.shadow !== false) { ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 40 * S; ctx.shadowOffsetY = 14 * S; path(); ctx.fillStyle = '#000'; ctx.fill(); ctx.restore(); }
+    const fo = 1 - (r.fill || 0);
+    if (p.shadow !== false && fo > 0.02) { ctx.save(); ctx.globalAlpha *= fo; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 40 * S; ctx.shadowOffsetY = 14 * S; path(); ctx.fillStyle = '#000'; ctx.fill(); ctx.restore(); }
     ctx.save(); path(); ctx.clip();
     if (src && sw) {
       const z = p.zoom || 1, k = Math.max(r.w / sw, r.h / sh) * z, dw = sw * k, dh = sh * k;
@@ -4406,8 +4419,8 @@ const GFX = (() => {
       try { drawFlip(ctx, src, r.x + (r.w - dw) * ox, r.y + (r.h - dh) * oy, dw, dh, p.flipH, p.flipV); } catch (e2) {}
     } else { ctx.fillStyle = '#111'; ctx.fillRect(r.x, r.y, r.w, r.h); }
     ctx.restore();
-    if (p.border > 0) { path(); ctx.lineWidth = p.border * S; ctx.strokeStyle = p.borderColor || '#ffffff'; ctx.stroke(); }
-    if (p.aborder && p.aborder !== 'none') animBorder(ctx, p, r, S, lt, path);
+    if (p.border > 0 && fo > 0.02) { path(); ctx.lineWidth = p.border * S * fo; ctx.strokeStyle = p.borderColor || '#ffffff'; ctx.stroke(); }
+    if (p.aborder && p.aborder !== 'none' && fo > 0.5) animBorder(ctx, p, r, S, lt, path);
     ctx.restore();
   }
   function catmull(P) {      // smooth curve through all points
@@ -5451,7 +5464,7 @@ const GFX = (() => {
     warpGrid(ctx, tiltCan, bb, n, n, (a, c) => { const X = bb.x + a * bb.w - cx, Y = bb.y + c * bb.h - cy;
       const X1 = X * cY, Z1 = X * sY, Y2 = Y * cX - Z1 * sX, Z2 = Y * sX + Z1 * cX, s = f / (f + Z2); return [cx + X1 * s, cy + Y2 * s]; });
   }
-  return { EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
+  return { fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
 })();
 
 /* ---------------- VoicePro: broadcast-style voice processing ----------------
@@ -7916,6 +7929,17 @@ function movesUI(p, o, key, minS, maxS, opt = {}) {
     c.appendChild(F('Speed — takes', slider(m, 'dur', 0.15, 4, 0.05, v => v.toFixed(2) + 's')));
     c.appendChild(F('Movement style', seg(m, 'ease', GFX.MOVE_STYLES)));
     c.appendChild(F(opt.sizeLabel || 'Size at the end', slider(m, key, minS, maxS, 0.01, opt.sizeFmt || (v => Math.round(v * 100) + '%'))));
+    if (opt.places) {
+      const go = (x, y, sz, keepFill) => { m.x = x; m.y = y; if (sz != null) m[key] = sz; if (!keepFill && !(x === 0.5 && y === 0.5 && sz === m[key] && m.fill)) delete m.fill; commit(); renderProps(); dirty(); seek(o.start + Math.min(o.dur, m.at + m.dur) - 0.01); };
+      const g9 = el('div', { class: 'grid9' }); for (const y of [0.22, 0.5, 0.78]) for (const x of [0.16, 0.5, 0.84]) { const b2 = el('button'); if (Math.abs(m.x - x) < 0.04 && Math.abs(m.y - y) < 0.04) b2.classList.add('on'); b2.onclick = () => go(x, y); g9.appendChild(b2); }
+      c.appendChild(F('Goes to', g9, 'Pick a spot, or drag it on the video (white line after the move).'));
+      const qr = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-bottom:8px' });
+      qr.append(el('button', { class: 'btn' + (m.fill ? ' on' : ''), onclick: () => { m.fill = 1; go(0.5, 0.5, m[key]); } }, '⛶ Fill the whole video'),
+        el('button', { class: 'btn', onclick: () => go(0.5, 0.5, Math.max(minS, Math.min(maxS, 0.5))) }, '◱ Big in the middle'),
+        el('button', { class: 'btn', onclick: () => { const i = o.moves.indexOf(m), prev = i > 0 ? o.moves[i - 1] : o; go(prev.x, prev.y, prev[key]); } }, '↩ Back to before'),
+        el('button', { class: 'btn', onclick: () => { const i = o.moves.indexOf(m); go(o.x, o.y, o[key]); void i; } }, '⟲ Back to start'));
+      c.appendChild(qr);
+    }
     const r = el('div', { class: 'slot' }), sel = el('select', { class: 'inp' });
     sel.appendChild(el('option', { value: 'default' }, 'Default (Swoosh out)')); sel.appendChild(el('option', { value: 'none' }, 'No sound'));
     for (const z of SFX.LIST) sel.appendChild(el('option', { value: z.id }, z.name));
@@ -7933,7 +7957,7 @@ function movesUI(p, o, key, minS, maxS, opt = {}) {
   const add = el('button', { class: 'btn', style: 'width:100%;justify-content:center' }, ICON.plus + ' Add a move');
   add.onclick = () => {
     let at = ui.t - o.start; if (at < 0.3 || at > o.dur - 0.5) at = Math.min(Math.max(1.5, o.dur * 0.45), o.dur - 0.6);
-    const P = GFX.poseAt(o, at, key), m = { at: +Math.max(0, at).toFixed(2), dur: 0.8, ease: 'smooth', x: clamp(P.x + (P.x > 0.5 ? -0.25 : 0.25), 0.05, 0.95), y: P.y, [key]: P.s, snd: 'default' };
+    const P = GFX.poseAt(o, at, key), m = { at: +Math.max(0, at).toFixed(2), dur: opt.defDur || 0.8, ease: 'smooth', x: clamp(P.x + (P.x > 0.5 ? -0.25 : 0.25), 0.05, 0.95), y: P.y, [key]: P.s, snd: opt.defSnd || 'default' };
     o.moves.push(m); if (o.dur < m.at + m.dur + 0.8) o.dur = +(m.at + m.dur + 1.5).toFixed(2);
     commit(); renderProps(); seek(o.start + m.at + m.dur + 0.02); toast('Move added — drag it on the video to where it should go');
   };
@@ -9048,6 +9072,8 @@ function renderProps() {
       p.appendChild(F('Frame shape — width : height', asp, 'Tall (3:4 or 9:16) is great for a face camera next to a screen recording.'));
     }
     p.appendChild(F('Size', slider(o, 'size', 0.06, 1, 0.01, v => Math.round(v * 100) + '%'), 'Or drag a corner dot on the video.'));
+    movesUI(p, o, 'size', 0.06, 1, { places: 1, defSnd: 'none', defDur: 1.2, title: '🎬 Move and resize during the video',
+      hint: 'Each move starts at the time you set and glides to a new place and size. Example: start small in the corner, then at 5 s go big in the middle, then at 12 s go back. Set the place with the buttons, or put the white line after the move and drag the video box / its corner dots.' });
     if (o.shape === 'rounded') p.appendChild(F('Corner bending', slider(o, 'radius', 0, 200, 1, v => v + 'px')));
     const inside = ui.pipInside === o.id;
     const ib = el('button', { class: 'btn' + (inside ? ' pri' : ''), style: 'width:100%;justify-content:center' }, inside ? '✓ Done adjusting' : '✋ Adjust the face inside the frame');
@@ -9072,7 +9098,6 @@ function renderProps() {
     p.appendChild(F('Quick position', g9, 'Or drag it on the video.'));
     p.appendChild(F('Its sound volume', slider(o, 'vol', 0, 2, 0.05, v => Math.round(v * 100) + '%', () => syncPips(ui.playing)), 'Set 0% if the main video already has your voice.'));
     p.appendChild(F('Starts at (seconds)', numIn(o, 'start', 0, 36000, 0.1)));
-    movesUI(p, o, 'size', 0.06, 1);
     groupUI(p, o);
     const a = el('div', { class: 'acts' }); a.append(el('button', { class: 'btn', onclick: splitAt }, 'Split here'), el('button', { class: 'btn danger', onclick: deleteSel }, ICON.trash + 'Delete'));
     p.appendChild(a); return;
