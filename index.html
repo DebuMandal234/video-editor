@@ -217,6 +217,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 #cartOv{position:fixed;inset:0;z-index:910;background:#f4f5fb;display:none}#cartOv.on{display:block}#cartHost,#cartHost iframe{width:100%;height:100%;border:0;display:block}
 .grid9 button.on{background:var(--acc);border-color:var(--acc)}
+.grid25{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-width:220px}.grid25 button{aspect-ratio:16/9;border-radius:5px;border:1px solid var(--line,#333);background:#ffffff10;cursor:pointer;padding:0}.grid25 button:hover{background:#ffffff30}.grid25 button.on{background:var(--acc);border-color:var(--acc)}
 </style></head>
 <body>
 <div id="app">
@@ -1490,12 +1491,13 @@ const GFX = (() => {
       const base = 196 + (g.h1 - 1) * 60;
       return { w: g.bw ? Math.max(380, g.bw) : 1000, h: Math.max(base, g.bh || 0), base };
     }
-    if (g.kind === 'title') {
-      c.font = `${g.h1b === false ? 400 : 800} ${g.size}px ${F}`; const lines = String(g.text ?? '').split('\n');
-      const tw = Math.max(...lines.map(l => c.measureText(l).width)), lh = g.size * 1.18, th = lines.length * lh;
-      let w = tw + (g.glass ? 120 : 20), h = th + (g.glass ? 70 : 10);
-      if (g.glass) { if (g.bw) w = Math.max(w, g.bw); if (g.bh) h = Math.max(h, g.bh); }
-      return { w, h, lines, lh, th };
+    if (g.kind === 'title') {      // long text wraps onto new lines at the box width (drag the side dots), instead of shrinking
+      c.font = `${g.h1b === false ? 400 : 800} ${g.size}px ${F}`; const pad = g.glass ? 60 : 10, maxW = g.bw ? Math.max(40, g.bw - pad * 2) : 1800;
+      const lines = []; for (const para of String(g.text ?? '').split('\n')) { if (!para.trim()) { lines.push(''); continue; } lines.push(...wrap(c, para, maxW)); }
+      const tw = Math.max(0, ...lines.map(l => c.measureText(l).width)), lh = g.size * 1.18, th = Math.max(1, lines.length) * lh;
+      let w = tw + pad * 2, h = th + (g.glass ? 70 : 10);
+      if (g.bw) w = Math.max(w, g.bw); if (g.glass && g.bh) h = Math.max(h, g.bh);
+      return { w, h, lines, lh, th, pad };
     }
     if (g.kind === 'lower') {
       const fsN = 52 * g.h1, fsR = 32 * g.b1;
@@ -1573,7 +1575,7 @@ const GFX = (() => {
     return { x: P.x * W - L.w * S / 2, y: P.y * H - L.h * S / 2, w: L.w * S, h: L.h * S };
   }
   // can the box be stretched freely?
-  const resizable = g => !['magnifier', 'ring', 'flow', ...UI_KINDS, ...DATA_KINDS, 'divider', 'credits', 'compare', 'quote', 'speech', 'question', 'datecard', 'calendar', 'icons', 'wadual', 'subscribe', 'upnext', 'countdown', 'vprogress', 'reactions', 'rating', 'pricetag', 'tipbox', 'confetti', 'shake', 'timecard', 'waveform', 'socials', 'qr', 'comment', 'watermark'].includes(g.kind) && !(g.kind === 'clock') && !isPts(g) && !NEW_KINDS.includes(g.kind) && (g.kind !== 'title' || g.glass) && (g.kind !== 'chapter' || g.cstyle !== 'full');
+  const resizable = g => !['magnifier', 'ring', 'flow', ...UI_KINDS, ...DATA_KINDS, 'divider', 'credits', 'compare', 'quote', 'speech', 'question', 'datecard', 'calendar', 'icons', 'wadual', 'subscribe', 'upnext', 'countdown', 'vprogress', 'reactions', 'rating', 'pricetag', 'tipbox', 'confetti', 'shake', 'timecard', 'waveform', 'socials', 'qr', 'comment', 'watermark'].includes(g.kind) && !(g.kind === 'clock') && !isPts(g) && !NEW_KINDS.includes(g.kind) && (g.kind !== 'chapter' || g.cstyle !== 'full');
 
   // panel entry/exit movement
   function entry(ctx, g, lt, L) {
@@ -4298,7 +4300,7 @@ const GFX = (() => {
       if (st === 'zoom') { const e = eOut(clamp(lt / 0.7)), s = 1.5 - 0.5 * e; ctx.scale(s, s); if (e < 1) ctx.filter = `blur(${((1 - e) * 14 * env2.S).toFixed(1)}px)`; ctx.globalAlpha = fade * e; }
       if (st === 'fade') ctx.globalAlpha = fade * eOut(clamp(lt / 0.8));
       L.lines.forEach((line, li) => {
-        const base = top + li * L.lh + g.size * 0.95; ctx.font = font; const lw = ctx.measureText(line).width; let x = -lw / 2;
+        const base = top + li * L.lh + g.size * 0.95; ctx.font = font; const lw = ctx.measureText(line).width; let x = g.align === 'left' ? -L.w / 2 + L.pad : g.align === 'right' ? L.w / 2 - L.pad - lw : -lw / 2;
         if (st === 'type') {
           const shown = Math.floor(clamp(lt / spd(g) - ci, 0, line.length)); ci += line.length;
           const s = line.slice(0, shown); txt(ctx, s, x, base, font, g.color);
@@ -4307,7 +4309,7 @@ const GFX = (() => {
             ctx.font = font; const cx = x + ctx.measureText(s).width + 6; ctx.fillStyle = A; ctx.fillRect(cx, base - g.size * 0.78, Math.max(4, g.size * 0.06), g.size * 0.9);
           }
         } else if (st === 'pop') {
-          const e = eBack(clamp((lt - li * 0.08) / 0.5)); ctx.save(); ctx.translate(0, base - g.size * 0.35); ctx.scale(0.4 + 0.6 * e, 0.4 + 0.6 * e);
+          const e = eBack(clamp((lt - li * 0.08) / 0.5)); ctx.save(); ctx.translate(x + lw / 2, base - g.size * 0.35); ctx.scale(0.4 + 0.6 * e, 0.4 + 0.6 * e);
           txt(ctx, line, 0, g.size * 0.35, font, g.color, 'center'); ctx.restore();
         } else if (st === 'slide') {
           const e = eOut(clamp((lt - li * 0.12) / 0.6)); ctx.save(); ctx.globalAlpha = fade * e; txt(ctx, line, x - (1 - e) * 180, base, font, g.color); ctx.restore();
@@ -4343,7 +4345,7 @@ const GFX = (() => {
             if (ch.trim()) { const p = clamp((lt - ci * spd(g)) / 0.45), e = eBack(p); ctx.save(); ctx.globalAlpha = fade * eOut(p); txt(ctx, ch, x, base + (1 - e) * 50, font, g.color); ctx.restore(); }
             ci++; x += cw; }
         } else if (st === 'fade' || st === 'zoom' || st === 'wipe') {
-          txt(ctx, line, 0, base, font, g.color, 'center');
+          txt(ctx, line, x, base, font, g.color);
         } else {
           for (const w of line.split(/(\s+)/)) {
             ctx.font = font; const ww = ctx.measureText(w).width;
@@ -9314,6 +9316,12 @@ function renderProps() {
     if (!noText) sec('Text');
     if (noText) {} else if (o.kind === 'title') {
       p.appendChild(F('Text size', slider(o, 'size', 30, 260, 2, v => v + 'px')));
+      { const al = el('div', { class: 'chips' }); for (const [lab, v] of [['⬅ Left', 'left'], ['↔ Centre', 'center'], ['➡ Right', 'right']]) { const b2 = el('button', { class: (o.align || 'center') === v ? 'on' : '' }, lab); b2.onclick = () => { o.align = v; commit(); dirty(); renderProps(); }; al.appendChild(b2); }
+        p.appendChild(F('Line up the text', al)); }
+      { const wr = el('div', { class: 'row' }), wi = el('input', { class: 'inp', type: 'number', min: 100, step: 20, placeholder: 'auto' }); wi.value = o.bw ? Math.round(o.bw) : '';
+        wi.onchange = () => { o.bw = +wi.value || null; commit(); dirty(); renderPropsSoon(); };
+        wr.append(wi, el('button', { class: 'btn', onclick: () => { o.bw = null; commit(); dirty(); renderProps(); } }, 'Auto'));
+        p.appendChild(F('Line width (wrap)', wr, 'Long text goes onto the next line at this width. Or drag the white dots on the left / right side of the text on the video. Press Enter in the text for your own new line.')); }
       p.appendChild(F('Text colour', colors(o, 'color')));
       p.appendChild(F('Weight', seg(o, 'h1b', [['Bold', true], ['Normal', false]])));
     } else {
@@ -9375,7 +9383,9 @@ function renderProps() {
       bw.onchange = () => { o.bw = +bw.value || null; commit(); dirty(); renderPropsSoon(); }; bh.onchange = () => { o.bh = +bh.value || null; commit(); dirty(); renderPropsSoon(); };
       const rs = el('button', { class: 'btn', title: 'Fit the box to the text again' }, 'Auto'); rs.onclick = () => { o.bw = o.bh = null; commit(); dirty(); renderProps(); };
       r.append(bw, bh, rs); p.appendChild(F('Box width × height', r)); }
-    const g9 = el('div', { class: 'grid9' }); for (const y of [0.18, 0.5, 0.82]) for (const x of [0.25, 0.5, 0.75]) { const b2 = el('button', { title: 'Place here' }); b2.onclick = () => { o.x = x; o.y = y; commit(); dirty(); }; g9.appendChild(b2); }
+    const g9 = el('div', { class: 'grid25' }); for (const y of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const x of [0.12, 0.31, 0.5, 0.69, 0.88]) { const b2 = el('button', { title: 'Place here' }); if (Math.abs((o.x ?? 0.5) - x) < 0.03 && Math.abs((o.y ?? 0.5) - y) < 0.03) b2.classList.add('on');
+      b2.onclick = () => { if (o.kind === 'title' && !o.align) o.align = x < 0.3 ? 'left' : x > 0.7 ? 'right' : 'center'; const Lw = GFX.layout(o).w * (o.scale || 1) / 1920, Lh = GFX.layout(o).h * (o.scale || 1) / 1080;
+        o.x = +clamp(x, Lw / 2 + 0.02, 1 - Lw / 2 - 0.02).toFixed(4); o.y = +clamp(y, Lh / 2 + 0.03, 1 - Lh / 2 - 0.03).toFixed(4); if (Lw > 0.96) o.x = 0.5; if (Lh > 0.94) o.y = 0.5; commit(); dirty(); renderPropsSoon(); }; g9.appendChild(b2); }
     const ctr = el('div', { class: 'row', style: 'gap:10px;align-items:flex-start' }); ctr.append(g9);
     const cb = el('div', { style: 'display:flex;flex-direction:column;gap:6px' });
     cb.append(el('button', { class: 'btn', onclick: () => { o.x = 0.5; commit(); dirty(); } }, 'Center left–right'), el('button', { class: 'btn', onclick: () => { o.y = 0.5; commit(); dirty(); } }, 'Center up–down'));
