@@ -2168,7 +2168,7 @@ const GFX = (() => {
   }
 
   /* ================= Presentation & storytelling graphics ================= */
-  const STORY_KINDS = ['chapter', 'divider', 'ba', 'compare', 'quote', 'hcircle', 'uline', 'focus', 'speech', 'question', 'credits'];
+  const STORY_KINDS = ['chapter', 'divider', 'ba', 'compare', 'quote', 'hcircle', 'uline', 'focus', 'speech', 'question', 'credits', 'shape'];
   Object.assign(TYPES, {
     chapter: { name: 'Chapter title', desc: 'Big chapter card — full screen or corner', dur: 3.5, anim: 'fade',
       def: { num: 'CHAPTER 02', title: 'Getting Started', sub: 'Set up everything in 5 minutes', cstyle: 'full', backdrop: 'blur', x: 0.5, y: 0.5 },
@@ -2204,6 +2204,59 @@ const GFX = (() => {
       def: { title: 'Thanks for watching!', lines: 'Video by | Your Name\nEdited with | Studio Editor\nMusic | Free music library\nSpecial thanks | You ❤️', endscreen: true, scroll: 6, backdrop: 'dark', x: 0.5, y: 0.5 },
       slots: { main: ['Ending sound', 'success'] } },
   });
+  TYPES.shape = { name: 'Shape', desc: 'Circle, rectangle, oval, rhombus, triangle, star, heart, arrow…', dur: 4, anim: 'pop',
+    def: { stype: 'circle', fill: '#7c5cff', fillA: 1, nofill: false, line: '#ffffff', lw: 0, radius: 0, rot: 0, reveal: 'anim', shadow: true, bw: 360, bh: 360, x: 0.5, y: 0.5 },
+    slots: { main: ['Entry sound', 'pop'] } };
+  const SHAPES = [['● Circle', 'circle'], ['⬭ Oval', 'oval'], ['■ Square', 'square'], ['▬ Rectangle', 'rect'], ['▢ Rounded', 'rounded'], ['◆ Rhombus', 'rhombus'], ['▲ Triangle', 'triangle'], ['◣ Right triangle', 'rtriangle'],
+    ['⬟ Pentagon', 'pentagon'], ['⬢ Hexagon', 'hexagon'], ['⯃ Octagon', 'octagon'], ['★ Star', 'star'], ['♥ Heart', 'heart'], ['➜ Arrow', 'arrow'], ['⇔ Double arrow', 'darrow'], ['✚ Plus', 'plus'],
+    ['◯ Ring', 'ring'], ['▱ Parallelogram', 'para'], ['⏢ Trapezoid', 'trap'], ['❯ Chevron', 'chevron'], ['╱ Line', 'line']];
+  // a shape as point lists (sub-paths) inside a w × h box centred on 0,0 — also used to draw the outline bit by bit
+  function shapePaths(t, w, h, rad) {
+    const hw = w / 2, hh = h / 2, P = [], ell = (rx, ry, n = 96) => { const o = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i / n * Math.PI * 2; o.push([Math.cos(a) * rx, Math.sin(a) * ry]); } return o; };
+    const reg = (n, r0 = 0) => { const o = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + r0 + i / n * Math.PI * 2; o.push([Math.cos(a) * hw, Math.sin(a) * hh]); } return o; };
+    const rr = (x, y, ww, hh2, r) => { r = Math.max(0, Math.min(r, ww / 2, hh2 / 2)); if (r < 0.5) return [[x, y], [x + ww, y], [x + ww, y + hh2], [x, y + hh2]];
+      const o = [], arc = (cx, cy, a0) => { for (let i = 0; i <= 12; i++) { const a = a0 + i / 12 * Math.PI / 2; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } };
+      arc(x + ww - r, y + r, -Math.PI / 2); arc(x + ww - r, y + hh2 - r, 0); arc(x + r, y + hh2 - r, Math.PI / 2); arc(x + r, y + r, Math.PI); return o; };
+    const m = Math.min(hw, hh);
+    switch (t) {
+      case 'circle': P.push(ell(m, m)); break;
+      case 'oval': P.push(ell(hw, hh)); break;
+      case 'ring': P.push(ell(hw, hh)); P.push(ell(hw * 0.62, hh * 0.62).reverse()); break;
+      case 'square': P.push(rr(-m, -m, m * 2, m * 2, rad)); break;
+      case 'rect': P.push(rr(-hw, -hh, w, h, rad)); break;
+      case 'rounded': P.push(rr(-hw, -hh, w, h, Math.max(rad, Math.min(w, h) * 0.18))); break;
+      case 'rhombus': P.push([[0, -hh], [hw, 0], [0, hh], [-hw, 0]]); break;
+      case 'triangle': P.push([[0, -hh], [hw, hh], [-hw, hh]]); break;
+      case 'rtriangle': P.push([[-hw, -hh], [hw, hh], [-hw, hh]]); break;
+      case 'pentagon': P.push(reg(5)); break;
+      case 'hexagon': P.push(reg(6, Math.PI / 6)); break;
+      case 'octagon': P.push(reg(8, Math.PI / 8)); break;
+      case 'star': { const o = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.42 : 1; o.push([Math.cos(a) * hw * r, Math.sin(a) * hh * r]); } P.push(o); break; }
+      case 'heart': { const o = []; for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 2, x = 16 * Math.pow(Math.sin(a), 3), y = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)); o.push([x / 17 * hw, (y + 2.5) / 15.5 * hh]); } P.push(o); break; }
+      case 'arrow': P.push([[-hw, -hh * 0.36], [hw * 0.25, -hh * 0.36], [hw * 0.25, -hh], [hw, 0], [hw * 0.25, hh], [hw * 0.25, hh * 0.36], [-hw, hh * 0.36]]); break;
+      case 'darrow': P.push([[-hw, 0], [-hw * 0.5, -hh], [-hw * 0.5, -hh * 0.36], [hw * 0.5, -hh * 0.36], [hw * 0.5, -hh], [hw, 0], [hw * 0.5, hh], [hw * 0.5, hh * 0.36], [-hw * 0.5, hh * 0.36], [-hw * 0.5, hh]]); break;
+      case 'plus': { const a = hw / 3, b = hh / 3; P.push([[-a, -hh], [a, -hh], [a, -b], [hw, -b], [hw, b], [a, b], [a, hh], [-a, hh], [-a, b], [-hw, b], [-hw, -b], [-a, -b]]); break; }
+      case 'para': P.push([[-hw + w * 0.22, -hh], [hw, -hh], [hw - w * 0.22, hh], [-hw, hh]]); break;
+      case 'trap': P.push([[-hw + w * 0.2, -hh], [hw - w * 0.2, -hh], [hw, hh], [-hw, hh]]); break;
+      case 'chevron': P.push([[-hw, -hh], [hw * 0.35, -hh], [hw, 0], [hw * 0.35, hh], [-hw, hh], [-hw * 0.35, 0]]); break;
+      case 'line': P.push([[-hw, 0], [hw, 0]]); break;
+      default: P.push(ell(m, m));
+    }
+    return P;
+  }
+  function drawShape(ctx, g, lt, L) {
+    entry(ctx, g, lt, L);
+    const t = g.stype || 'circle', open = t === 'line', P = shapePaths(t, L.w, L.h, g.radius ?? 0);
+    ctx.save(); if (g.rot) ctx.rotate(g.rot * Math.PI / 180);
+    const path = n => { ctx.beginPath(); for (const sub of P.slice(0, n)) { sub.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (!open) ctx.closePath(); } };
+    const draw = g.reveal === 'draw' ? eInOut(clamp(lt / Math.max(0.2, g.drawT ?? 1))) : 1, fillA = (g.fillA ?? 1) * (g.reveal === 'draw' ? clamp((draw - 0.6) / 0.4) : 1);
+    if (!g.nofill && !open && fillA > 0) { ctx.save(); path(P.length); ctx.globalAlpha *= fillA; if (g.shadow) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; } ctx.fillStyle = g.fill || '#7c5cff'; ctx.fill('evenodd'); ctx.restore(); }
+    const lw = open ? Math.max(2, g.lw || 8) : (g.lw || 0) || (g.nofill ? 6 : 0);
+    if (lw > 0) { ctx.save(); ctx.lineWidth = lw; ctx.strokeStyle = g.nofill || open ? (g.line || g.fill || '#fff') : (g.line || '#fff'); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      if (draw < 1) { let len = 0; for (const sub of P) for (let i = 0; i < sub.length + (open ? -1 : 0); i++) { const a = sub[i], b = sub[(i + 1) % sub.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); } ctx.setLineDash([len, len]); ctx.lineDashOffset = len * (1 - draw); }
+      path(P.length); ctx.stroke(); ctx.restore(); }
+    ctx.restore();
+  }
   function seeded(id) { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
   function handPath(g, w, h, kind) {       // wobbly "drawn by hand" points (always the same for one graphic)
     const rnd = seeded(g.id), pts = [];
@@ -2227,6 +2280,7 @@ const GFX = (() => {
     if (['chapter', 'divider', 'credits'].includes(g.kind) && (g.kind !== 'chapter' || g.cstyle === 'full')) return { w: RW, h: RH, full: true };
     if (g.kind === 'chapter') { c.font = `800 ${72 * g.h1}px ${F}`; const tw = c.measureText(g.title || '').width; c.font = `400 ${34 * g.b1}px ${F}`; const sw = c.measureText(g.sub || '').width;
       return { w: Math.max(tw, sw, 300) + 140, h: 72 * g.h1 + 34 * g.b1 + 170 }; }
+    if (g.kind === 'shape') { let w = Math.max(10, g.bw || 360), h = Math.max(10, g.bh || 360); if (['circle', 'square'].includes(g.stype)) w = h = Math.min(w, h); if (g.stype === 'line') h = Math.max(20, g.lw || 8); return { w, h }; }
     if (['ba', 'hcircle', 'uline', 'focus'].includes(g.kind)) return { w: Math.max(40, g.bw || 400), h: Math.max(20, g.bh || 200) };
     if (g.kind === 'compare') { const n = Math.max(lines2(g.litems).length, lines2(g.ritems).length); return { w: 1400, h: 150 + n * 86 + 40 }; }
     if (g.kind === 'quote') { const fs = 50 * g.h1; c.font = `600 ${fs}px ${F}`; const ls = wrap(c, g.text, 1200); return { w: Math.max(700, ...ls.map(l => c.measureText(l).width)) + 240, h: ls.length * fs * 1.35 + 200, fs, ls }; }
@@ -2336,6 +2390,7 @@ const GFX = (() => {
       const ap = eOut(clamp((lt - 0.6 - k * sp) / 0.5)); if (g.author && ap > 0) { ctx.save(); ctx.globalAlpha *= ap; ctx.fillStyle = A; ctx.fillRect(x0 + 150, y0 + L.h - 70, 60 * ap, 4); txt(ctx, g.author, x0 + 230, y0 + L.h - 56, `500 ${34 * g.b1}px ${fam(g.font)}`, TC, 'left'); ctx.restore(); }
       return;
     }
+    if (g.kind === 'shape') { drawShape(ctx, g, lt, L); return; }
     if (g.kind === 'hcircle' || g.kind === 'uline') {
       const st = g.kind === 'hcircle' ? 'ellipse' : g.ustyle || 'marker', p = eOut(clamp((lt - 0.1) / Math.max(0.1, g.draw ?? 0.7))), col = g.color || '#ef4444';
       if (st === 'highlight') { ctx.save(); ctx.globalAlpha *= 0.45; ctx.fillStyle = col; const rnd = seeded(g.id); ctx.beginPath(); ctx.moveTo(x0, y0 + 4); ctx.lineTo(x0 + L.w * p, y0 + rnd() * 6); ctx.lineTo(x0 + L.w * p, y0 + L.h - rnd() * 6); ctx.lineTo(x0, y0 + L.h - 4); ctx.closePath(); ctx.fill(); ctx.restore(); return; }
@@ -2386,6 +2441,7 @@ const GFX = (() => {
     else if (g.kind === 'ba') add(0.6, slot(g, 'main', 'swoosh'), 0.5);
     else if (g.kind === 'compare') { const n = Math.max(lines2(g.litems).length, lines2(g.ritems).length); for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) add(0.6 + (i * 2 + k) * (g.gap ?? 0.6) / 2, slot(g, 'item', 'pop'), 0.6); }
     else if (g.kind === 'hcircle' || g.kind === 'uline') { const id = slot(g, 'main', 'scribble'); add(0.1, id, 0.7, g.draw ?? 0.7); }
+    else if (g.kind === 'shape') add(0.05, slot(g, 'main', 'pop'), 0.5);
     else if (g.kind === 'credits') add(Math.max(0, 0.5 + (g.scroll ?? 6) * (g.endscreen ? 1 : 0.8)), slot(g, 'main', 'success'), 0.6);
     else add(0.05, slot(g, 'main', TYPES[g.kind].slots.main[1]), 0.7);
   }
@@ -5788,7 +5844,7 @@ const GFX = (() => {
     warpGrid(ctx, tiltCan, bb, n, n, (a, c) => { const X = bb.x + a * bb.w - cx, Y = bb.y + c * bb.h - cy;
       const X1 = X * cY, Z1 = X * sY, Y2 = Y * cX - Z1 * sX, Z2 = Y * sX + Z1 * cX, s = f / (f + Z2); return [cx + X1 * s, cy + Y2 * s]; });
   }
-  return { fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
+  return { SHAPES, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
 })();
 
 /* ---------------- VoicePro: broadcast-style voice processing ----------------
@@ -6452,6 +6508,7 @@ const ICON = {
   compare: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="2"/><rect x="13" y="4" width="8" height="16" rx="2"/><path d="m5.5 9 3 3m0-3-3 3M15 11l1.5 1.5L19 10"/></svg>',
   quote: '<svg class="i" viewBox="0 0 24 24"><path d="M6 17c-2-1-2-4-1-6s3-3 4-3M15 17c-2-1-2-4-1-6s3-3 4-3"/></svg>',
   hcircle: '<svg class="i" viewBox="0 0 24 24"><path d="M6 7c4-4 13-2 14 4s-8 9-13 6S2 9 9 6"/></svg>',
+  shape: '<svg class="i" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><path d="M13 13h8v8h-8zM4 21l4-7 4 7z"/></svg>',
   uline: '<svg class="i" viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0 0 12 0V4M4 21c5-2 11-2 16-1"/></svg>',
   focus: '<svg class="i" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2" opacity=".35"/><rect x="7" y="8" width="10" height="8" rx="1.5"/></svg>',
   speech: '<svg class="i" viewBox="0 0 24 24"><path d="M12 4c5 0 9 3 9 7s-4 7-9 7c-1 0-2 0-3-.3L5 20l1-3.6C4 15 3 13 3 11c0-4 4-7 9-7z"/></svg>',
@@ -8628,6 +8685,19 @@ function renderProps() {
       p.appendChild(F('Word speed', slider(o, 'speed', 0.03, 0.6, 0.01, v => v.toFixed(2) + 's'))); p.appendChild(F('', toggle('Glass box behind', o, 'glass')));
     }
     if (o.kind === 'uline') p.appendChild(F('Place it on your text', el('button', { class: 'btn pri', onclick: () => startDrawRoute(o) }, '✏ Drag along the text on the video'), 'Press, then drag on the video from the first letter to the last — it fits itself there.'));
+    if (o.kind === 'shape') {
+      const sw = el('div', { class: 'chips' }); for (const [lab, v] of GFX.SHAPES) { const b2 = el('button', { class: (o.stype || 'circle') === v ? 'on' : '' }, lab); b2.onclick = () => { if (['circle', 'square'].includes(v)) { const m2 = Math.min(o.bw || 360, o.bh || 360); o.bw = o.bh = m2; } if (v === 'line') { o.lw = o.lw || 8; } o.stype = v; commit(); dirty(); renderProps(); }; sw.appendChild(b2); }
+      p.appendChild(F('Shape', sw, 'Drag the white dots on the video to change width and height.'));
+      if (o.stype !== 'line') { p.appendChild(F('Fill colour', colors(o, 'fill'))); p.appendChild(F('', toggle('No fill (outline only)', o, 'nofill', () => { if (o.nofill && !o.lw) o.lw = 6; renderProps(); })));
+        if (!o.nofill) p.appendChild(F('Fill see-through', slider(o, 'fillA', 0.05, 1, 0.05, v => Math.round(v * 100) + '%'))); }
+      p.appendChild(F(o.stype === 'line' ? 'Line colour' : 'Outline colour', colors(o, 'line')));
+      p.appendChild(F(o.stype === 'line' ? 'Line thickness' : 'Outline thickness', slider(o, 'lw', o.stype === 'line' ? 2 : 0, 40, 1, v => v ? v + 'px' : 'None')));
+      if (['rect', 'square', 'rounded'].includes(o.stype)) p.appendChild(F('Round corners', slider(o, 'radius', 0, 200, 2, v => v + 'px')));
+      p.appendChild(F('Turn (rotate)', slider(o, 'rot', -180, 180, 1, v => v + '°')));
+      p.appendChild(F('', toggle('Soft shadow', o, 'shadow')));
+      p.appendChild(F('Appear', chipSet('reveal', [['Use “How it comes in”', 'anim'], ['✏ Outline draws itself', 'draw']])));
+      if (o.reveal === 'draw') p.appendChild(F('Drawing time', slider(o, 'drawT', 0.2, 4, 0.1, v => v.toFixed(1) + 's')));
+    }
     if (o.kind === 'hcircle' || o.kind === 'uline') {
       if (o.kind === 'uline') p.appendChild(F('Style', chipSet('ustyle', [['〰 Underline', 'marker'], ['▮ Highlighter', 'highlight'], ['— Strike', 'strike'], ['▢ Box', 'box']])));
       p.appendChild(F('Colour', colors(o, 'color')));
@@ -9312,7 +9382,7 @@ function renderProps() {
       if (o.mtype === 'stars') p.appendChild(F('Rating', slider(o, 'rating', 0, 5, 0.5, v => v + ' / 5')));
       if (o.mtype === 'check' || o.mtype === 'toggle') p.appendChild(F('Text next to it', textIn(o, 'text')));
     }
-    const noText = ['carousel', 'digiclock', 'stamp', 'pathtrace', 'marker', 'wadual', 'wachat', 'web', 'device', 'magnifier', 'image', 'popout', 'mockup', 'click', 'cursor', 'hcircle', 'uline', 'focus', 'arrow', 'confetti', 'shake', 'reactions', 'blurhide', 'waveform'].includes(o.kind) || (o.kind === 'watermark' && o.mediaId);
+    const noText = ['carousel', 'digiclock', 'stamp', 'pathtrace', 'marker', 'wadual', 'wachat', 'web', 'device', 'magnifier', 'image', 'popout', 'mockup', 'click', 'cursor', 'hcircle', 'uline', 'focus', 'shape', 'arrow', 'confetti', 'shake', 'reactions', 'blurhide', 'waveform'].includes(o.kind) || (o.kind === 'watermark' && o.mediaId);
     if (!noText) sec('Text');
     if (noText) {} else if (o.kind === 'title') {
       p.appendChild(F('Text size', slider(o, 'size', 30, 260, 2, v => v + 'px')));
