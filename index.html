@@ -7653,6 +7653,11 @@ pv.addEventListener('pointerdown', e => {
       if (Math.hypot(x - hx, y - hy) < 14 * k) { if (ui.playing) stopPlay(); pv.setPointerCapture(e.pointerId);
         pdrag = { q, tg: qt, mode: 'psize', cx: Q0.x * pv.width, cy: Q0.y * pv.height, d0: Math.hypot(x - Q0.x * pv.width, y - Q0.y * pv.height), s0: qt.size ?? q.size }; return; }
   }
+  // hold Shift: drag the selected item from anywhere on the video, even if something else is on top of it
+  if (e.shiftKey && !ui.multi?.length) {
+    if (s && vis.includes(s)) { if (ui.playing) stopPlay(); pv.setPointerCapture(e.pointerId); const P0 = GFX.poseAt(s, ui.t - s.start); pdrag = { g: s, tg: GFX.editTarget(s, ui.t - s.start), mode: 'move', dx: x - P0.x * pv.width, dy: y - P0.y * pv.height }; return; }
+    if (sq && vp.includes(sq)) { if (ui.playing) stopPlay(); pv.setPointerCapture(e.pointerId); const Q0 = GFX.poseAt(sq, ui.t - sq.start, 'size'); pdrag = { q: sq, tg: GFX.editTarget(sq, ui.t - sq.start), mode: 'pmove', dx: x - Q0.x * pv.width, dy: y - Q0.y * pv.height }; return; }
+  }
   // click on whatever is in front (same order as the Layer tracks)
   for (const o of byLaneDesc([...vp, ...vis]).reverse()) {
     if (o.kind) {
@@ -7695,6 +7700,7 @@ pv.addEventListener('pointermove', e => {
     pdrag.moved = true; ui.dirtyPv = true; return; }
   if (!pdrag && ui.sel && ui.sel.type === 'zoom' && !ui.playing) { const zz = selected(); if (zz) { const r = zoomRect(zz, pv.width, pv.height);
     pv.style.cursor = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]].some(([hx, hy]) => Math.hypot(x - hx, y - hy) < 16 * k) ? 'nwse-resize' : x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h ? 'move' : 'default'; return; } }
+  if (!pdrag && e.shiftKey && ui.sel && (ui.sel.type === 'gfx' || ui.sel.type === 'pip')) { const o2 = selected(); if (o2 && ui.t >= o2.start && ui.t <= o2.start + o2.dur) { pv.style.cursor = 'move'; return; } }
   if (!pdrag) {
     const s = ui.sel && ui.sel.type === 'gfx' ? selected() : null; let cur = 'pointer';
     if (s && s.kind === 'callout' && ui.t >= s.start && ui.t <= s.start + s.dur && GFX.calloutHandles(s, pv.width, pv.height, ui.t - s.start).some(([hx, hy]) => Math.hypot(x - hx, y - hy) < 16 * k)) { pv.style.cursor = 'grab'; return; }
