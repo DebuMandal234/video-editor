@@ -1418,6 +1418,72 @@ const GFX = (() => {
     if (shadow) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2; }
     ctx.fillText(s, x, y); ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   }
+  // ---- moving text: entry style + a movement that keeps going (used by shape text and title text) ----
+  const TEXT_IN = [['None', 'none'], ['Rise', 'rise'], ['Typewriter', 'type'], ['Letters', 'letters'], ['Word pop', 'wordpop'], ['Pop', 'pop'], ['Fade', 'fade'], ['Slide in', 'slide'], ['Zoom', 'zoom']];
+  const TEXT_LOOP = [['None', ''], ['〰 Wave', 'wave'], ['⤒ Bounce', 'bounce'], ['🌈 Rainbow', 'rainbow'], ['✨ Shine', 'shine'], ['💡 Glow', 'glow'], ['💓 Heartbeat', 'beat'], ['🫨 Jelly', 'jelly'], ['👁 Blink', 'blink']];
+  function textLoopCol(kind, color, lt, i) { return kind === 'rainbow' ? `hsl(${(lt * 140 + i * 22) % 360},95%,62%)` : color; }
+  // draws lines centred around (0,0); returns nothing. o: {font,size,color,lh,align,w,style,speed,loop,amt,start}
+  function moveText(ctx, lines, o, lt) {
+    const font = o.font, sz = o.size, lh = o.lh || sz * 1.18, n = lines.length, top = -n * lh / 2, st = o.style || 'none', sp = o.speed || 0.05, k0 = o.start || 0;
+    const nCh = lines.join('').length, nW = lines.join(' ').split(/\s+/).filter(Boolean).length;
+    const inEnd = st === 'type' ? nCh * sp : st === 'letters' ? nCh * sp + 0.45 : st === 'wordpop' ? nW * 0.18 + 0.32 : st === 'none' ? 0 : 0.8 + n * 0.12;
+    const t = lt - k0, loopK = o.loop ? clamp((t - inEnd) / 0.4) : 0, amt = o.amt ?? 1, base0 = ctx.globalAlpha;
+    let ci = 0, wi = 0;
+    ctx.save();
+    if (o.loop === 'beat' && loopK) { const q = (t % 1.1) / 1.1, s2 = 1 + loopK * amt * (q < 0.12 ? Math.sin(q / 0.12 * Math.PI) * 0.1 : q < 0.3 ? Math.sin((q - 0.12) / 0.18 * Math.PI) * 0.06 : 0); ctx.scale(s2, s2); }
+    if (o.loop === 'jelly' && loopK) { const w2 = Math.sin(t * 7) * 0.06 * amt * loopK; ctx.scale(1 + w2, 1 - w2); }
+    if (o.loop === 'blink' && loopK) ctx.globalAlpha = base0 * (1 - loopK * 0.75 * (0.5 + 0.5 * Math.sin(t * 6)) * Math.min(1, amt));
+    if (o.loop === 'glow' && loopK) { ctx.shadowColor = o.glowCol || o.color; }
+    lines.forEach((line, li) => {
+      ctx.font = font; const lw = ctx.measureText(line).width, base = top + li * lh + sz * 0.95;
+      let x = o.align === 'left' ? -o.w / 2 : o.align === 'right' ? o.w / 2 - lw : -lw / 2;
+      if (st === 'type') { const shown = Math.floor(clamp(t / sp - ci, 0, line.length)); line = line.slice(0, shown); }
+      const lineP = st === 'none' || st === 'type' || st === 'letters' || st === 'wordpop' ? 1 : eOut(clamp((t - li * 0.12) / 0.6));
+      for (const ch of line) {
+        const cw = ctx.measureText(ch).width; if (!ch.trim()) { if (/\s/.test(ch)) wi++; x += cw; ci++; continue; }
+        let dx = 0, dy = 0, sc = 1, a = 1;
+        if (st === 'letters') { const p = clamp((t - ci * sp) / 0.45); dy = (1 - eBack(p)) * sz * 0.5; a = eOut(p); }
+        else if (st === 'wordpop') { const p = clamp((t - wi * 0.18) / 0.32); sc = 0.3 + 0.7 * eBack(p); a = eOut(clamp(p * 1.6)); }
+        else if (st === 'rise') { dy = (1 - lineP) * sz * 0.6; a = lineP; }
+        else if (st === 'slide') { dx = -(1 - lineP) * sz * 2; a = lineP; }
+        else if (st === 'pop') { sc = 0.4 + 0.6 * eBack(clamp((t - li * 0.08) / 0.5)); a = clamp(t / 0.2); }
+        else if (st === 'zoom') { sc = 1.5 - 0.5 * lineP; a = lineP; }
+        else if (st === 'fade') a = lineP;
+        if (loopK) {
+          if (o.loop === 'wave') dy += Math.sin(t * 5 - ci * 0.5) * sz * 0.12 * amt * loopK;
+          else if (o.loop === 'bounce') dy -= Math.abs(Math.sin(t * 4 - ci * 0.35)) * sz * 0.16 * amt * loopK;
+        }
+        if (a <= 0) { x += cw; ci++; continue; }
+        let col = loopK ? textLoopCol(o.loop, o.color, t, ci) : o.color;
+        ctx.save(); ctx.globalAlpha = ctx.globalAlpha * a;
+        const cx = x + cw / 2 + dx, cy = base - sz * 0.35 + dy; ctx.translate(cx, cy); if (sc !== 1) ctx.scale(sc, sc);
+        if (o.loop === 'glow' && loopK) { ctx.shadowBlur = (10 + 26 * (0.5 + 0.5 * Math.sin(t * 4))) * amt * loopK; ctx.shadowColor = o.glowCol || o.color; ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = col; ctx.fillText(ch, 0, sz * 0.35); }
+        else txt(ctx, ch, 0, sz * 0.35, font, col, 'center', o.shadow !== false);
+        if (o.loop === 'shine' && loopK) { const sweep = ((t * 0.6) % 1.6) * (o.w + sz * 2) - o.w / 2 - sz, d = Math.abs(cx - sweep); if (d < sz * 0.9) { ctx.globalAlpha *= (1 - d / (sz * 0.9)) * 0.85 * loopK; txt(ctx, ch, 0, sz * 0.35, font, '#ffffff', 'center', false); } }
+        ctx.restore(); x += cw; ci++;
+      }
+      if (st === 'type') { const full = lines[li].length; ci = Math.max(ci, 0) + 0; const shown = line.length;
+        if (shown < full && shown > 0 || (li === n - 1 && shown === full && t < inEnd + 1.5 && Math.floor(t * 2.2) % 2 === 0)) { ctx.fillStyle = o.color; ctx.fillRect(x + 4, base - sz * 0.78, Math.max(3, sz * 0.06), sz * 0.9); }
+        ci += full - shown; }
+      wi++;
+    });
+    ctx.restore();
+    return inEnd;
+  }
+  // a movement that keeps going after the graphic has come in (works on every graphic)
+  const LOOP_MOVES = [['None', ''], ['🎈 Float', 'float'], ['💗 Pulse', 'pulse'], ['💓 Heartbeat', 'beat'], ['〰 Wiggle', 'wiggle'], ['🔔 Swing', 'swing'], ['🫨 Shake', 'shake'], ['⤒ Bounce', 'bounce'], ['🔄 Spin', 'spin'], ['🫧 Jelly', 'jelly']];
+  function loopMove(ctx, g, lt) {
+    const m = g.loopMove; if (!m) return; const k = clamp((lt - IN) / 0.5) * (g.loopAmt ?? 1), sp = g.loopSpd ?? 1, t = lt * sp; if (!k) return;
+    if (m === 'float') ctx.translate(0, Math.sin(t * 2.2) * 18 * k);
+    else if (m === 'pulse') { const s = 1 + Math.sin(t * 4) * 0.05 * k; ctx.scale(s, s); }
+    else if (m === 'beat') { const q = (t % 1.1) / 1.1, s = 1 + k * (q < 0.12 ? Math.sin(q / 0.12 * Math.PI) * 0.09 : q < 0.3 ? Math.sin((q - 0.12) / 0.18 * Math.PI) * 0.05 : 0); ctx.scale(s, s); }
+    else if (m === 'wiggle') ctx.rotate(Math.sin(t * 9) * 0.05 * k);
+    else if (m === 'swing') { ctx.rotate(Math.sin(t * 2.6) * 0.12 * k); }
+    else if (m === 'shake') { const q = (t % 2) / 2; if (q < 0.25) ctx.translate(Math.sin(q * 120) * 12 * k * (1 - q * 4), 0); }
+    else if (m === 'bounce') ctx.translate(0, -Math.abs(Math.sin(t * 3.2)) * 28 * k);
+    else if (m === 'spin') ctx.rotate(t * 1.4 * Math.min(1, k) * (g.loopAmt ?? 1) / Math.max(0.01, (g.loopAmt ?? 1)));
+    else if (m === 'jelly') { const w = Math.sin(t * 7) * 0.06 * k; ctx.scale(1 + w, 1 - w); }
+  }
   function shade(hex, amt) {
     const n = parseInt(hex.slice(1), 16); let r = n >> 16, gg = (n >> 8) & 255, b = n & 255;
     r = clamp(r + amt, 0, 255); gg = clamp(gg + amt, 0, 255); b = clamp(b + amt * 1.6, 0, 255);
@@ -2284,6 +2350,10 @@ const GFX = (() => {
       if (g.bstyle === 'double' && !g.banim) { ctx.lineWidth = Math.max(1, lw / 3); ctx.setLineDash([]); const k = 1 - (lw * 2.2) / Math.max(20, Math.min(L.w, L.h)); ctx.save(); ctx.scale(k, k); path(); ctx.stroke(); ctx.restore(); }
       ctx.restore(); }
     ctx.restore();
+    if (L.tl && L.tl.length) { ctx.save(); if (g.pulse && g.tpulse !== false) { const k = 1 + Math.sin(lt * Math.PI * 2 * 0.8) * 0.06 * g.pulse; ctx.scale(k, k); }
+      if (g.rot && g.trot) ctx.rotate(g.rot * Math.PI / 180);
+      moveText(ctx, L.tl, { font: L.tf, size: L.ts, color: g.tcol || '#ffffff', align: g.talign || 'center', w: L.tw, style: g.tstyle || 'pop', speed: g.tspeed || 0.05, loop: g.tloop || '', amt: g.tamt ?? 1, start: g.tdelay ?? 0.3, shadow: g.tshadow !== false }, lt);
+      ctx.restore(); }
   }
   function seeded(id) { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
   function handPath(g, w, h, kind) {       // wobbly "drawn by hand" points (always the same for one graphic)
@@ -2308,7 +2378,12 @@ const GFX = (() => {
     if (['chapter', 'divider', 'credits'].includes(g.kind) && (g.kind !== 'chapter' || g.cstyle === 'full')) return { w: RW, h: RH, full: true };
     if (g.kind === 'chapter') { c.font = `800 ${72 * g.h1}px ${F}`; const tw = c.measureText(g.title || '').width; c.font = `400 ${34 * g.b1}px ${F}`; const sw = c.measureText(g.sub || '').width;
       return { w: Math.max(tw, sw, 300) + 140, h: 72 * g.h1 + 34 * g.b1 + 170 }; }
-    if (g.kind === 'shape') { let w = Math.max(10, g.bw || 360), h = Math.max(10, g.bh || 360); if (['circle', 'square'].includes(g.stype)) w = h = Math.min(w, h); if (g.stype === 'line') h = Math.max(20, g.lw || 8); return { w, h }; }
+    if (g.kind === 'shape') { let w = Math.max(10, g.bw || 360), h = Math.max(10, g.bh || 360); if (['circle', 'square'].includes(g.stype)) w = h = Math.min(w, h); if (g.stype === 'line') h = Math.max(20, g.lw || 8);
+      let tl = null, tf = '', ts = 0, tw = 0;
+      if (g.text && String(g.text).trim() && g.stype !== 'line') { ts = g.tsize || 64; tf = `${g.tbold === false ? 500 : 800} ${ts}px ${fam(g.font)}`; c.font = tf;
+        const inset = ['circle', 'oval', 'star', 'rhombus', 'triangle', 'hexagon', 'pentagon', 'octagon', 'heart', 'ring'].includes(g.stype) ? (['star', 'triangle', 'rhombus'].includes(g.stype) ? 0.5 : 0.7) : 0.86; tw = Math.max(40, w * inset);
+        tl = []; for (const para of String(g.text).split('\n')) { if (!para.trim()) { tl.push(''); continue; } tl.push(...wrap(c, para, tw)); } }
+      return { w, h, tl, tf, ts, tw }; }
     if (['ba', 'hcircle', 'uline', 'focus'].includes(g.kind)) return { w: Math.max(40, g.bw || 400), h: Math.max(20, g.bh || 200) };
     if (g.kind === 'compare') { const n = Math.max(lines2(g.litems).length, lines2(g.ritems).length); return { w: 1400, h: 150 + n * 86 + 40 }; }
     if (g.kind === 'quote') { const fs = 50 * g.h1; c.font = `600 ${fs}px ${F}`; const ls = wrap(c, g.text, 1200); return { w: Math.max(700, ...ls.map(l => c.measureText(l).width)) + 240, h: ls.length * fs * 1.35 + 200, fs, ls }; }
@@ -4286,7 +4361,7 @@ const GFX = (() => {
     const inP = clamp(lt / IN), outP = clamp((g.dur - lt) / OUT), fade = Math.min(eOut(clamp(lt / 0.3)), eOut(outP)) * parentAlpha(g, lt);
     ctx.save(); if (g.parent) parentFx(ctx, g, lt, W, H);
     const P = poseAt(g, lt);
-    ctx.translate(P.x * W, P.y * H); ctx.scale(S0 * P.s, S0 * P.s);
+    ctx.translate(P.x * W, P.y * H); ctx.scale(S0 * P.s, S0 * P.s); loopMove(ctx, g, lt);
     const env2 = { ...env, S: S0 * P.s };
     const x0 = -L.w / 2, y0 = -L.h / 2, A = g.accent || '#7c5cff', TC = g.textColor || '#fff';
     ctx.globalAlpha = fade;
@@ -4389,10 +4464,14 @@ const GFX = (() => {
       const font = `${g.h1b === false ? 400 : 800} ${g.size}px ${F}`; ctx.font = font;
       const top = -L.th / 2;
       let ci = 0; const st = g.style;
+      let loopOn = false;
+      if (g.tloop) { const nCh = L.lines.join('').length, nW = String(g.text).split(/\s+/).filter(Boolean).length, sp = spd(g);
+        const tEnd = st === 'type' || st === 'hand' ? nCh * sp : st === 'letters' ? nCh * sp + 0.45 : st === 'wordpop' ? nW * sp + 0.32 + (g.hlHold ?? 0) + 0.15 : 0.9 + L.lines.length * 0.12;
+        if (lt >= tEnd) { loopOn = true; moveText(ctx, L.lines, { font, size: g.size, lh: L.lh, color: g.color, align: g.align || 'center', w: L.w - L.pad * 2, style: 'none', loop: g.tloop, amt: g.tamt ?? 1, start: tEnd }, lt); } }
       if (st === 'wipe') { const e = eInOut(clamp(lt / 0.8)); ctx.save(); ctx.beginPath(); ctx.rect(-L.w / 2, -L.h / 2 - 50, L.w * e, L.h + 100); ctx.clip(); }
       if (st === 'zoom') { const e = eOut(clamp(lt / 0.7)), s = 1.5 - 0.5 * e; ctx.scale(s, s); if (e < 1) ctx.filter = `blur(${((1 - e) * 14 * env2.S).toFixed(1)}px)`; ctx.globalAlpha = fade * e; }
       if (st === 'fade') ctx.globalAlpha = fade * eOut(clamp(lt / 0.8));
-      L.lines.forEach((line, li) => {
+      if (!loopOn) L.lines.forEach((line, li) => {
         const base = top + li * L.lh + g.size * 0.95; ctx.font = font; const lw = ctx.measureText(line).width; let x = g.align === 'left' ? -L.w / 2 + L.pad : g.align === 'right' ? L.w / 2 - L.pad - lw : -lw / 2;
         if (st === 'type') {
           const shown = Math.floor(clamp(lt / spd(g) - ci, 0, line.length)); ci += line.length;
@@ -5881,7 +5960,7 @@ const GFX = (() => {
     warpGrid(ctx, tiltCan, bb, n, n, (a, c) => { const X = bb.x + a * bb.w - cx, Y = bb.y + c * bb.h - cy;
       const X1 = X * cY, Z1 = X * sY, Y2 = Y * cX - Z1 * sX, Z2 = Y * sX + Z1 * cX, s = f / (f + Z2); return [cx + X1 * s, cy + Y2 * s]; });
   }
-  return { SHAPES, shapePaths, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
+  return { TEXT_IN, TEXT_LOOP, LOOP_MOVES, SHAPES, shapePaths, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
 })();
 
 /* ---------------- VoicePro: broadcast-style voice processing ----------------
@@ -8760,6 +8839,23 @@ function renderProps() {
       p.appendChild(F('Border style', chipSet('bstyle', [['━ Solid', 'solid'], ['┅ Dashed', 'dashed'], ['┈ Dotted', 'dotted'], ['═ Double', 'double']])));
       p.appendChild(F('Border animation', chipSet('banim', [['None', ''], ['🐜 Marching', 'march'], ['🐍 Running light', 'snake'], ['✏ Draw again and again', 'draw'], ['✨ Glow pulse', 'glow'], ['🌈 Rainbow', 'rainbow']]), o.lw ? '' : 'Set a border thickness to see it.'));
       if (['rect', 'square', 'rounded'].includes(o.stype)) p.appendChild(F('Round corners', slider(o, 'radius', 0, 200, 2, v => v + 'px')));
+      if (o.stype !== 'line') {
+        sec('Text inside the shape');
+        { const ti = textIn(o, 'text', true, 'Type text to show inside'), oc = ti.onchange; ti.onchange = () => { oc(); renderProps(); }; p.appendChild(F('Text', ti)); }
+        if (o.text && String(o.text).trim()) {
+          o.tcol ??= '#ffffff'; o.tstyle ??= 'pop'; o.talign ??= 'center'; o.tloop ??= ''; o.tamt ??= 1; o.tspeed ??= 0.05; o.tpulse ??= true;
+          p.appendChild(F('Text colour', colors(o, 'tcol')));
+          if (o.tsize == null) o.tsize = 64; p.appendChild(F('Text size', slider(o, 'tsize', 16, 220, 1, v => v + 'px')));
+          if (o.tbold == null) o.tbold = true; p.appendChild(F('', toggle('Bold text', o, 'tbold')));
+          p.appendChild(F('Line up', chipSet('talign', [['⯇ Left', 'left'], ['≡ Centre', 'center'], ['Right ⯈', 'right']])));
+          p.appendChild(F('Text comes in', chipSet('tstyle', GFX.TEXT_IN)));
+          if (o.tdelay == null) o.tdelay = 0.3; p.appendChild(F('Text starts after', slider(o, 'tdelay', 0, 5, 0.1, v => v.toFixed(1) + 's')));
+          if (['type', 'letters'].includes(o.tstyle)) p.appendChild(F('Letter speed', slider(o, 'tspeed', 0.01, 0.2, 0.01, v => v.toFixed(2) + 's')));
+          p.appendChild(F('Text keeps moving', chipSet('tloop', GFX.TEXT_LOOP)));
+          if (o.tloop) p.appendChild(F('Text movement strength', slider(o, 'tamt', 0.2, 2.5, 0.1, v => Math.round(v * 100) + '%')));
+          if (o.pulse) p.appendChild(F('', toggle('Text pulses with the shape', o, 'tpulse')));
+        }
+      }
       sec('Look and movement');
       p.appendChild(F('See-through (whole shape)', slider(o, 'op', 0.05, 1, 0.05, v => Math.round(v * 100) + '%')));
       p.appendChild(F('Turn (rotate)', slider(o, 'rot', -180, 180, 1, v => v + '°')));
@@ -9493,6 +9589,11 @@ function renderProps() {
     else if (['pathtrace', 'marker', 'mfill', 'msgflood', 'icons', 'arrow', 'confetti', 'shake', 'timecard', 'vprogress', 'reactions', 'countdown', 'blurhide', 'watermark', 'waveform'].includes(o.kind)) {}
     else if (GFX.STORY_KINDS.includes(o.kind) && !['compare', 'question'].includes(o.kind) && !(o.kind === 'chapter' && o.cstyle === 'corner')) {}
     else p.appendChild(F(o.kind === 'squares' ? 'How each card comes in' : 'How it comes in', chips('anim', GFX.ENTRY.filter(e => (o.kind !== 'squares' || e[1] !== 'wipe') && (o.kind === 'notify' || e[1] !== 'drop'))), 'Click a style to see it play.'));
+    o.loopMove ??= ''; o.loopAmt ??= 1; o.loopSpd ??= 1; if (o.kind === 'title') { o.tloop ??= ''; o.tamt ??= 1; }
+    if (o.kind === 'title') { p.appendChild(F('Text keeps moving (after it comes in)', chips('tloop', GFX.TEXT_LOOP), 'Wave, bounce, rainbow… the letters keep moving.'));
+      if (o.tloop) p.appendChild(F('Text movement strength', slider(o, 'tamt', 0.2, 2.5, 0.1, v => Math.round(v * 100) + '%'))); }
+    p.appendChild(F('Keeps moving (after it comes in)', chips('loopMove', GFX.LOOP_MOVES), 'The whole graphic keeps moving — float, pulse, swing…'));
+    if (o.loopMove) { p.appendChild(F('Movement strength', slider(o, 'loopAmt', 0.2, 3, 0.1, v => Math.round(v * 100) + '%'))); p.appendChild(F('Movement speed', slider(o, 'loopSpd', 0.2, 3, 0.1, v => v.toFixed(1) + '×'))); }
     sec('Timing');
     p.appendChild(F('Starts at (seconds)', numIn(o, 'start', 0, 36000, 0.1)));
     p.appendChild(F('Shows for', slider(o, 'dur', 1, 60, 0.1, v => v.toFixed(1) + 's')));
