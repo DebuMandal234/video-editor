@@ -4327,10 +4327,13 @@ const GFX = (() => {
       });
     } else if (g.kind === 'list') {
       entry(ctx, g, lt, L);
-      glass(ctx, x0, y0, L.w, L.h, 36, env2, g);
-      const oy = y0 + (L.h - L.contentH) / 2;
+      const grow = g.grow !== false;   // the box grows taller as each point comes in
+      let oy = y0 + (L.h - L.contentH) / 2;
+      if (grow) { let k = 0; g.items.forEach((_, i) => { k += eInOut(clamp((lt - itemTime(g, i) + 0.12) / 0.4)); }); const hh = L.head + k * L.rowH + 34; glass(ctx, x0, y0, L.w, Math.max(L.head + 34, hh), 36, env2, g); oy = y0; }
+      else glass(ctx, x0, y0, L.w, L.h, 36, env2, g);
+      const TCt = g.tcol || TC, TCi = g.icol || TC;
       if (g.title) {
-        if (g.align === 'center') txt(ctx, g.title, 0, oy + L.fsT * 1.44, L.fT, TC, 'center'); else txt(ctx, g.title, x0 + 52, oy + L.fsT * 1.44, L.fT, TC);
+        if (g.align === 'center') txt(ctx, g.title, 0, oy + L.fsT * 1.44, L.fT, TCt, 'center'); else txt(ctx, g.title, x0 + 52, oy + L.fsT * 1.44, L.fT, TCt);
         ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x0 + 52, oy + L.head - 6, L.w - 104, 1.5);
       }
       const cr = L.fsI * 0.65;
@@ -4338,8 +4341,14 @@ const GFX = (() => {
         const d = itemTime(g, i), p = clamp((lt - d) / 0.45); if (p <= 0) return;
         const yy = oy + L.head + 24 + i * L.rowH, e2 = eOut(p);
         ctx.save(); ctx.globalAlpha = fade * e2; ctx.translate((1 - e2) * -40, 0);
-        check(ctx, x0 + 52 + cr, yy + cr, cr, A, clamp((lt - d - 0.1) / 0.35));
-        txt(ctx, t, x0 + 52 + cr * 2 + 22, yy + cr + L.fsI * 0.36, L.fI, TC);
+        const bs = g.bullet || 'check', bc = g.bcol || A;
+        if (bs === 'check') check(ctx, x0 + 52 + cr, yy + cr, cr, bc, clamp((lt - d - 0.1) / 0.35));
+        else if (bs === 'number') { ctx.save(); ctx.beginPath(); ctx.arc(x0 + 52 + cr, yy + cr, cr, 0, 7); ctx.fillStyle = bc; ctx.fill(); ctx.restore(); txt(ctx, String(i + 1), x0 + 52 + cr, yy + cr + cr * 0.42, `800 ${cr * 1.15}px ${F}`, '#fff', 'center'); }
+        else if (bs === 'dot') { ctx.save(); ctx.beginPath(); ctx.arc(x0 + 52 + cr, yy + cr, cr * 0.38, 0, 7); ctx.fillStyle = bc; ctx.fill(); ctx.restore(); }
+        else if (bs === 'arrow') txt(ctx, '➜', x0 + 52 + cr, yy + cr + cr * 0.45, `700 ${cr * 1.4}px ${F}`, bc, 'center');
+        else if (bs === 'star') txt(ctx, '★', x0 + 52 + cr, yy + cr + cr * 0.45, `700 ${cr * 1.5}px ${F}`, bc, 'center');
+        const tx = bs === 'none' ? x0 + 52 : x0 + 52 + cr * 2 + 22;
+        txt(ctx, t, tx, yy + cr + L.fsI * 0.36, L.fI, TCi);
         ctx.restore();
       });
     } else if (g.kind === 'progress') {
@@ -9308,7 +9317,12 @@ function renderProps() {
       } }
     if (o.kind === 'list' || o.kind === 'squares' || o.kind === 'flow') {
       const isList = o.kind !== 'squares';
-      if (o.kind === 'list') p.appendChild(F('Title (optional)', textIn(o, 'title')));
+      if (o.kind === 'list') { p.appendChild(F('Title (optional)', textIn(o, 'title')));
+        if (o.grow == null) o.grow = true; p.appendChild(F('', toggle('Box grows taller as each point comes in', o, 'grow')));
+        p.appendChild(F('Title colour', colors(o, 'tcol'))); p.appendChild(F('Title size', slider(o, 'h1', 0.5, 2.5, 0.05, v => Math.round(v * 100) + '%')));
+        p.appendChild(F('Points colour', colors(o, 'icol'))); p.appendChild(F('Points size', slider(o, 'b1', 0.5, 2.5, 0.05, v => Math.round(v * 100) + '%')));
+        { const bw2 = el('div', { class: 'chips' }); for (const [lab, v] of [['✔ Tick', 'check'], ['① Numbers', 'number'], ['• Dot', 'dot'], ['➜ Arrow', 'arrow'], ['★ Star', 'star'], ['None', 'none']]) { const b2 = el('button', { class: (o.bullet || 'check') === v ? 'on' : '' }, lab); b2.onclick = () => { o.bullet = v; commit(); dirty(); renderProps(); }; bw2.appendChild(b2); } p.appendChild(F('Bullet', bw2)); }
+        if ((o.bullet || 'check') !== 'none') p.appendChild(F('Bullet colour', colors(o, 'bcol'))); }
       const box = el('div');
       const fit = () => { const last = Math.max(...o.items.map((_, i) => GFX.itemTime(o, i))); if (last + 1.2 > o.dur) o.dur = +(last + 1.5).toFixed(2); };
       const draw = () => {
