@@ -217,6 +217,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 #cartOv{position:fixed;inset:0;z-index:910;background:#f4f5fb;display:none}#cartOv.on{display:block}#cartHost,#cartHost iframe{width:100%;height:100%;border:0;display:block}
 .grid9 button.on{background:var(--acc);border-color:var(--acc)}
+.shapegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}.shapegrid button{height:46px;border-radius:9px;border:1px solid #ffffff1f;background:#ffffff0d;cursor:pointer;display:grid;place-items:center;padding:0}.shapegrid button:hover{background:#ffffff22;border-color:#a78bfa}.shapegrid button.on{background:#7c5cff33;border-color:#a78bfa}
 .grid25{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-width:220px}.grid25 button{aspect-ratio:16/9;border-radius:5px;border:1px solid var(--line,#333);background:#ffffff10;cursor:pointer;padding:0}.grid25 button:hover{background:#ffffff30}.grid25 button.on{background:var(--acc);border-color:var(--acc)}
 </style></head>
 <body>
@@ -2244,17 +2245,44 @@ const GFX = (() => {
     }
     return P;
   }
+  function shapeFill(ctx, g, w, h, lt) {
+    const c1 = g.fill || '#7c5cff';
+    if (!g.grad || g.grad === 'none') return c1;
+    const c2 = g.fill2 || '#22d3ee', c3 = g.fill3;
+    let gr;
+    if (g.grad === 'radial') gr = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h) * 0.6);
+    else { const a = ((g.gangle ?? 45) + (g.gmove ? lt * 60 : 0)) * Math.PI / 180, r = Math.hypot(w, h) / 2; gr = ctx.createLinearGradient(-Math.cos(a) * r, -Math.sin(a) * r, Math.cos(a) * r, Math.sin(a) * r); }
+    gr.addColorStop(0, c1); if (c3) gr.addColorStop(0.5, c3); gr.addColorStop(1, c2); return gr;
+  }
   function drawShape(ctx, g, lt, L) {
     entry(ctx, g, lt, L);
     const t = g.stype || 'circle', open = t === 'line', P = shapePaths(t, L.w, L.h, g.radius ?? 0);
     ctx.save(); if (g.rot) ctx.rotate(g.rot * Math.PI / 180);
-    const path = n => { ctx.beginPath(); for (const sub of P.slice(0, n)) { sub.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (!open) ctx.closePath(); } };
+    if (g.spin) ctx.rotate(lt * g.spin * Math.PI / 180);
+    if (g.pulse) { const k = 1 + Math.sin(lt * Math.PI * 2 * 0.8) * 0.06 * g.pulse; ctx.scale(k, k); }
+    ctx.globalAlpha *= g.op ?? 1;
+    const path = () => { ctx.beginPath(); for (const sub of P) { sub.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (!open) ctx.closePath(); } };
+    let len = 0; for (const sub of P) for (let i = 0; i < sub.length + (open ? -1 : 0); i++) { const a = sub[i], b = sub[(i + 1) % sub.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); }
     const draw = g.reveal === 'draw' ? eInOut(clamp(lt / Math.max(0.2, g.drawT ?? 1))) : 1, fillA = (g.fillA ?? 1) * (g.reveal === 'draw' ? clamp((draw - 0.6) / 0.4) : 1);
-    if (!g.nofill && !open && fillA > 0) { ctx.save(); path(P.length); ctx.globalAlpha *= fillA; if (g.shadow) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; } ctx.fillStyle = g.fill || '#7c5cff'; ctx.fill('evenodd'); ctx.restore(); }
+    if (!g.nofill && !open && fillA > 0) { ctx.save(); path(); ctx.globalAlpha *= fillA;
+      if (g.glow) { ctx.shadowColor = g.glowCol || g.fill || '#7c5cff'; ctx.shadowBlur = 40 * g.glow; } else if (g.shadow) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; }
+      ctx.fillStyle = shapeFill(ctx, g, L.w, L.h, lt); ctx.fill('evenodd'); ctx.restore(); }
     const lw = open ? Math.max(2, g.lw || 8) : (g.lw || 0) || (g.nofill ? 6 : 0);
-    if (lw > 0) { ctx.save(); ctx.lineWidth = lw; ctx.strokeStyle = g.nofill || open ? (g.line || g.fill || '#fff') : (g.line || '#fff'); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      if (draw < 1) { let len = 0; for (const sub of P) for (let i = 0; i < sub.length + (open ? -1 : 0); i++) { const a = sub[i], b = sub[(i + 1) % sub.length]; len += Math.hypot(b[0] - a[0], b[1] - a[1]); } ctx.setLineDash([len, len]); ctx.lineDashOffset = len * (1 - draw); }
-      path(P.length); ctx.stroke(); ctx.restore(); }
+    if (lw > 0) { ctx.save(); ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = g.bstyle === 'dotted' ? 'round' : 'butt';
+      let col = g.nofill || open ? (g.line || g.fill || '#fff') : (g.line || '#fff');
+      if (g.lgrad) { const a = (lt * (g.banim === 'rainbow' ? 120 : 0) + 30) * Math.PI / 180, r = Math.hypot(L.w, L.h) / 2, gr = ctx.createLinearGradient(-Math.cos(a) * r, -Math.sin(a) * r, Math.cos(a) * r, Math.sin(a) * r); gr.addColorStop(0, g.line || '#fff'); gr.addColorStop(1, g.line2 || '#22d3ee'); col = gr; }
+      if (g.banim === 'rainbow' && !g.lgrad) col = `hsl(${(lt * 120) % 360},90%,60%)`;
+      ctx.strokeStyle = col;
+      const dash = g.bstyle === 'dashed' ? [lw * 3, lw * 2] : g.bstyle === 'dotted' ? [0.1, lw * 2] : null;
+      if (draw < 1) { ctx.setLineDash([len, len]); ctx.lineDashOffset = len * (1 - draw); }
+      else if (g.banim === 'draw') { const q = (lt % 2.4) / 2.4, d = q < 0.5 ? eInOut(q * 2) : 1, e = q < 0.5 ? 0 : eInOut((q - 0.5) * 2); ctx.setLineDash([len * (d - e) + 0.01, len]); ctx.lineDashOffset = -len * e; }
+      else if (g.banim === 'snake') { ctx.setLineDash([len * 0.22, len * 0.78]); ctx.lineDashOffset = -lt * len * 0.35; }
+      else if (dash) { ctx.setLineDash(dash); if (g.banim === 'march') ctx.lineDashOffset = -lt * lw * 12; }
+      else if (g.banim === 'march') { ctx.setLineDash([lw * 3, lw * 2]); ctx.lineDashOffset = -lt * lw * 12; }
+      if (g.banim === 'glow') { ctx.shadowColor = typeof col === 'string' ? col : (g.line || '#fff'); ctx.shadowBlur = 10 + 18 * (0.5 + 0.5 * Math.sin(lt * 5)); }
+      path(); ctx.stroke();
+      if (g.bstyle === 'double' && !g.banim) { ctx.lineWidth = Math.max(1, lw / 3); ctx.setLineDash([]); const k = 1 - (lw * 2.2) / Math.max(20, Math.min(L.w, L.h)); ctx.save(); ctx.scale(k, k); path(); ctx.stroke(); ctx.restore(); }
+      ctx.restore(); }
     ctx.restore();
   }
   function seeded(id) { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
@@ -5844,7 +5872,7 @@ const GFX = (() => {
     warpGrid(ctx, tiltCan, bb, n, n, (a, c) => { const X = bb.x + a * bb.w - cx, Y = bb.y + c * bb.h - cy;
       const X1 = X * cY, Z1 = X * sY, Y2 = Y * cX - Z1 * sX, Z2 = Y * sX + Z1 * cX, s = f / (f + Z2); return [cx + X1 * s, cy + Y2 * s]; });
   }
-  return { SHAPES, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
+  return { SHAPES, shapePaths, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
 })();
 
 /* ---------------- VoicePro: broadcast-style voice processing ----------------
@@ -7722,6 +7750,17 @@ pv.addEventListener('pointerup', () => { if (drawRoute) { if (drawRoute.down) fi
   if (pdrag && pdrag.moved) { commit(); renderProps(); } pdrag = null; guides = null; ui.dirtyPv = true; });
 
 /* ---------------- actions ---------------- */
+function shapeIcon(t, sz = 40, col = '#a78bfa') {   // a small picture of a shape for buttons
+  const c = document.createElement('canvas'), d = devicePixelRatio || 1; c.width = c.height = sz * d; c.style.width = c.style.height = sz + 'px'; const x = c.getContext('2d'); x.scale(d, d); x.translate(sz / 2, sz / 2);
+  const w = ['oval', 'rect', 'rounded', 'arrow', 'darrow', 'para', 'trap', 'chevron', 'line'].includes(t) ? sz * 0.84 : sz * 0.72, h = ['oval', 'rect', 'rounded', 'para', 'trap'].includes(t) ? sz * 0.52 : ['arrow', 'darrow', 'chevron'].includes(t) ? sz * 0.56 : t === 'line' ? 4 : sz * 0.72;
+  const P = GFX.shapePaths(t, w, h, t === 'rounded' ? 6 : 0); x.beginPath(); for (const sub of P) { sub.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); if (t !== 'line') x.closePath(); }
+  if (t === 'line') { x.strokeStyle = col; x.lineWidth = 3; x.lineCap = 'round'; x.stroke(); } else { x.fillStyle = col; x.fill('evenodd'); } return c;
+}
+function addShape(t) {
+  addGfx('shape'); const g = proj.gfx[proj.gfx.length - 1]; g.stype = t;
+  if (['oval', 'rect', 'rounded', 'para', 'trap'].includes(t)) { g.bw = 480; g.bh = 300; } else if (['arrow', 'darrow', 'chevron'].includes(t)) { g.bw = 460; g.bh = 260; } else if (t === 'line') { g.bw = 500; g.lw = 8; } else { g.bw = g.bh = 340; }
+  commit(); renderProps(); dirty(); toast('Shape added — drag the white dots to size it, change colours and border on the right');
+}
 function addGfx(kind) {
   if (!videoEnd() && !proj.gfx.length) toast('Tip: import your video first, then add graphics on top');
   let t = ui.t; const d = GFX.TYPES[kind].dur, end = videoEnd();
@@ -8279,6 +8318,9 @@ function renderLib() {
       }, `➕ Add a graphic — type to search (${list.length})`); cb.style.marginBottom = '12px';
       cb.querySelector('input').addEventListener('input', e => { const s = e.target.value.trim().toLowerCase(); for (const t of p.querySelectorAll('.gtile')) t.style.display = !s || t.textContent.toLowerCase().includes(s) ? '' : 'none'; });
       p.appendChild(cb); }
+    { const box = el('div', { class: 'card', style: 'margin-bottom:12px' }); box.appendChild(el('div', { style: 'font-weight:700;margin-bottom:8px' }, 'Shapes — click one to add it'));
+      const sg = el('div', { class: 'shapegrid' }); for (const [lab, v] of GFX.SHAPES) { const b2 = el('button', { title: lab.replace(/^\S+\s/, '') }); b2.appendChild(shapeIcon(v, 34)); b2.onclick = () => addShape(v); sg.appendChild(b2); }
+      box.appendChild(sg); box.appendChild(el('div', { class: 'hint', style: 'margin-top:8px' }, 'Then change colours, gradient, border style and border animation on the right.')); p.appendChild(box); }
     for (const [k, T] of Object.entries(GFX.TYPES)) { if (T.hidden) continue;
       const d = document.createElement('div'); d.className = 'gtile';
       d.innerHTML = `<canvas width="384" height="216"></canvas><div class="gl"><div><div class="gn">${T.name}</div><div class="gd">${T.desc}</div></div><button class="add">${ICON.plus}</button></div>`;
@@ -8686,16 +8728,31 @@ function renderProps() {
     }
     if (o.kind === 'uline') p.appendChild(F('Place it on your text', el('button', { class: 'btn pri', onclick: () => startDrawRoute(o) }, '✏ Drag along the text on the video'), 'Press, then drag on the video from the first letter to the last — it fits itself there.'));
     if (o.kind === 'shape') {
-      const sw = el('div', { class: 'chips' }); for (const [lab, v] of GFX.SHAPES) { const b2 = el('button', { class: (o.stype || 'circle') === v ? 'on' : '' }, lab); b2.onclick = () => { if (['circle', 'square'].includes(v)) { const m2 = Math.min(o.bw || 360, o.bh || 360); o.bw = o.bh = m2; } if (v === 'line') { o.lw = o.lw || 8; } o.stype = v; commit(); dirty(); renderProps(); }; sw.appendChild(b2); }
+      const sw = el('div', { class: 'shapegrid' }); for (const [lab, v] of GFX.SHAPES) { const b2 = el('button', { class: (o.stype || 'circle') === v ? 'on' : '', title: lab.replace(/^\S+\s/, '') }); b2.appendChild(shapeIcon(v, 34)); b2.onclick = () => { if (['circle', 'square'].includes(v)) { const m2 = Math.min(o.bw || 360, o.bh || 360); o.bw = o.bh = m2; } if (v === 'line') { o.lw = o.lw || 8; } o.stype = v; commit(); dirty(); renderProps(); }; sw.appendChild(b2); }
       p.appendChild(F('Shape', sw, 'Drag the white dots on the video to change width and height.'));
-      if (o.stype !== 'line') { p.appendChild(F('Fill colour', colors(o, 'fill'))); p.appendChild(F('', toggle('No fill (outline only)', o, 'nofill', () => { if (o.nofill && !o.lw) o.lw = 6; renderProps(); })));
+      if (o.stype !== 'line') {
+        p.appendChild(F('Fill', chipSet('grad', [['Solid colour', 'none'], ['Gradient ↗', 'linear'], ['Gradient ◎', 'radial']])));
+        p.appendChild(F(o.grad && o.grad !== 'none' ? 'Colour 1' : 'Fill colour', colors(o, 'fill')));
+        if (o.grad && o.grad !== 'none') { p.appendChild(F('Colour 2', colors(o, 'fill2')));
+          p.appendChild(F('', toggle('Add a middle colour', o, 'fill3', () => { o.fill3 = o.fill3 ? '#ffffff' : null; renderProps(); }))); if (o.fill3) p.appendChild(F('Middle colour', colors(o, 'fill3')));
+          if (o.grad === 'linear') { p.appendChild(F('Gradient direction', slider(o, 'gangle', 0, 360, 5, v => v + '°'))); p.appendChild(F('', toggle('Moving gradient (keeps turning)', o, 'gmove'))); } }
+        p.appendChild(F('', toggle('No fill (border only)', o, 'nofill', () => { if (o.nofill && !o.lw) o.lw = 6; renderProps(); })));
         if (!o.nofill) p.appendChild(F('Fill see-through', slider(o, 'fillA', 0.05, 1, 0.05, v => Math.round(v * 100) + '%'))); }
-      p.appendChild(F(o.stype === 'line' ? 'Line colour' : 'Outline colour', colors(o, 'line')));
-      p.appendChild(F(o.stype === 'line' ? 'Line thickness' : 'Outline thickness', slider(o, 'lw', o.stype === 'line' ? 2 : 0, 40, 1, v => v ? v + 'px' : 'None')));
+      sec('Border');
+      p.appendChild(F(o.stype === 'line' ? 'Line thickness' : 'Border thickness', slider(o, 'lw', o.stype === 'line' ? 2 : 0, 40, 1, v => v ? v + 'px' : 'None')));
+      p.appendChild(F('Border colour', colors(o, 'line')));
+      p.appendChild(F('', toggle('Gradient border', o, 'lgrad', () => renderProps()))); if (o.lgrad) p.appendChild(F('Border colour 2', colors(o, 'line2')));
+      p.appendChild(F('Border style', chipSet('bstyle', [['━ Solid', 'solid'], ['┅ Dashed', 'dashed'], ['┈ Dotted', 'dotted'], ['═ Double', 'double']])));
+      p.appendChild(F('Border animation', chipSet('banim', [['None', ''], ['🐜 Marching', 'march'], ['🐍 Running light', 'snake'], ['✏ Draw again and again', 'draw'], ['✨ Glow pulse', 'glow'], ['🌈 Rainbow', 'rainbow']]), o.lw ? '' : 'Set a border thickness to see it.'));
       if (['rect', 'square', 'rounded'].includes(o.stype)) p.appendChild(F('Round corners', slider(o, 'radius', 0, 200, 2, v => v + 'px')));
+      sec('Look and movement');
+      p.appendChild(F('See-through (whole shape)', slider(o, 'op', 0.05, 1, 0.05, v => Math.round(v * 100) + '%')));
       p.appendChild(F('Turn (rotate)', slider(o, 'rot', -180, 180, 1, v => v + '°')));
+      p.appendChild(F('Keep spinning', slider(o, 'spin', -360, 360, 5, v => v ? v + '° a second' : 'Off')));
+      p.appendChild(F('Pulse (breathing)', slider(o, 'pulse', 0, 3, 0.1, v => v ? v.toFixed(1) : 'Off')));
       p.appendChild(F('', toggle('Soft shadow', o, 'shadow')));
-      p.appendChild(F('Appear', chipSet('reveal', [['Use “How it comes in”', 'anim'], ['✏ Outline draws itself', 'draw']])));
+      p.appendChild(F('Glow', slider(o, 'glow', 0, 2, 0.1, v => v ? v.toFixed(1) : 'Off')));
+      p.appendChild(F('Appear', chipSet('reveal', [['Use “How it comes in”', 'anim'], ['✏ Border draws itself', 'draw']])));
       if (o.reveal === 'draw') p.appendChild(F('Drawing time', slider(o, 'drawT', 0.2, 4, 0.1, v => v.toFixed(1) + 's')));
     }
     if (o.kind === 'hcircle' || o.kind === 'uline') {
