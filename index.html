@@ -290,6 +290,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <button class="btn" id="azoomB" title="Find where you type or click and zoom in automatically"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/></svg>Auto-zoom</button>
       <button class="btn" id="canvasB" title="A coloured background — change colours over time"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 16l5-4 4 3 4-5 5 6"/></svg>Canvas</button>
       <button class="btn" id="markB" title="Put a mark at the white line (key M). Click a mark to jump to it, drag it to move it, double-click it to remove it">📍 Mark</button>
+      <button class="btn" id="gapB" title="Push everything after the white line to the right and leave empty space (key G)">⇥ Insert space</button>
       <button class="btn" id="markSelB" title="Select the part between the two marks around the white line, then press Delete">⇤⇥ Select between marks</button>
       <button class="btn" id="splitScrB" title="Show 2 or 3 videos at once"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>Split screen</button>
       <span class="hint" id="tlhint">Drag the ruler to select a part · drag blocks up/down to put them on another track</span>
@@ -8585,6 +8586,49 @@ function rangeDelete(silent) {
   ui.range = null; ui.sel = null; commit(); renderProps(); updateRangeBar(); seek(a);
   if (!silent) toast(`Removed ${fmt(L)} — the rest moved together`);
 }
+/* ---- insert empty space at the white line: everything after it moves right by the same amount ---- */
+function insertGap(t, L, what) {      // what: 'all' (videos, sounds, graphics) or 'gfx' (only graphics, texts, effects, zooms, marks)
+  t = Math.max(0, t); layoutClips(); const all = what !== 'gfx', eps = 1e-6;
+  if (all) {
+    // main track: split the clip under the line, or add to the empty space before the next clip
+    for (let i = 0; i < proj.clips.length; i++) { const c = proj.clips[i], cs = c.start, ce = cs + clen(c), g0 = cs - (c.gap || 0);
+      if (t <= cs + 0.02 && t >= g0 - eps) { c.gap = +((c.gap || 0) + L).toFixed(3); break; }
+      if (t > cs + 0.02 && t < ce - 0.02) { const b2 = { ...c, id: uid('c'), tr: null, gap: L, in: c.in + (t - cs) * SPD(c), fadeIn: 0 }; c.out = b2.in; c.fadeOut = 0; proj.clips.splice(i + 1, 0, b2); break; }
+      if (t >= ce - 0.02 && t <= ce + 0.02 && proj.clips[i + 1]) { const n = proj.clips[i + 1]; n.gap = +((n.gap || 0) + L).toFixed(3); break; } }
+    const mus = [];
+    for (const m of proj.music) { const ms = m.start, me = ms + m.dur;
+      if (ms >= t - eps) { m.start += L; mus.push(m); }
+      else if (VL(m) && me > t + 0.02) mus.push({ ...m, dur: t - ms, fadeOut: 0 }, { ...m, id: uid('m'), start: t + L, in: m.in + (t - ms) * MR(m), dur: me - t, fadeIn: 0 });
+      else mus.push(m); }
+    proj.music = mus;
+    const pp = [];
+    for (const q of proj.pip) { const qs = q.start, qe = qs + q.dur;
+      if (qs >= t - eps) { q.start += L; pp.push(q); }
+      else if (qe > t + 0.02) { const B = pipTail(q, t - qs, t + L); pp.push({ ...q, dur: t - qs }, B); }
+      else pp.push(q); }
+    proj.pip = pp;
+    for (const s2 of proj.sounds) if (s2.start >= t - eps) s2.start += L;
+  }
+  for (const g of proj.gfx) if (g.start >= t - eps) g.start += L;
+  for (const z of proj.zooms) if (z.start >= t - eps) z.start += L;
+  if (!all) for (const s2 of proj.sounds) if (s2.start >= t - eps && !s2.trFor) s2.start += L;
+  for (const q of proj.canvas || []) { if (q.start >= t - eps) q.start += L; else if (q.start + q.dur > t) q.dur += L; }    // a colour background under the line stretches over the new space
+  if (proj.marks) for (const k of proj.marks) if (k.t >= t - eps) k.t = +(k.t + L).toFixed(3);
+  commit(); layoutClips(); ui.dirtyTl = true; seek(t); renderProps();
+  toast(`Inserted ${fmt(L)} of empty space at ${fmt(t)}`);
+}
+function gapDialog() {
+  let what = 'all';
+  const d = modal(`<h2>Insert empty space</h2><div class="sub">At the white line (${fmt(ui.t)}). Everything after it moves to the right by the same amount — nothing is cut away.</div>
+    <div class="field"><label>How much space (seconds)</label><input class="inp" id="gsec" type="number" min="0.1" max="600" step="0.5" value="3" style="width:140px"></div>
+    <div class="field"><label>What moves</label><div class="seg" id="gwhat"><button data-v="all" class="on">Everything</button><button data-v="gfx">Only graphics &amp; texts</button></div>
+      <div class="sub" id="gwhy" style="margin-top:6px"></div></div>
+    <div class="foot"><button class="btn" data-x>Cancel</button><button class="btn pri" id="ggo">Insert space</button></div>`);
+  const why = () => { d.querySelector('#gwhy').textContent = what === 'all' ? 'Screen video, camera video, voice and music after the line move too (a clip under the line is split cleanly). Background music keeps playing through.' : 'Screen video, camera video and audio stay exactly where they are. Only graphics, texts, effects, zooms and marks after the line move right.'; };
+  d.querySelectorAll('#gwhat button').forEach(b => b.onclick = () => { what = b.dataset.v; d.querySelectorAll('#gwhat button').forEach(z => z.classList.toggle('on', z === b)); why(); }); why();
+  const go = () => { const L = +d.querySelector('#gsec').value; if (!(L > 0)) return toast('Type how many seconds'); d.close(); insertGap(ui.t, Math.min(600, L), what); };
+  d.querySelector('#ggo').onclick = go; d.querySelector('#gsec').onkeydown = e => { if (e.key === 'Enter') go(); }; setTimeout(() => d.querySelector('#gsec').select(), 30);
+}
 function rangeCut() { if (!ui.range) return rangeCopy(); rangeCopy(true); rangeDelete(true); toast('Cut — move the white line where you want it and press Paste'); }
 function paste() {
   if (!clipboard) return toast('Nothing copied yet');
@@ -10641,7 +10685,7 @@ async function changePasteFolder() { try { const dir = await showDirectoryPicker
 $('#importBig').onclick = pickFiles;
 $('#fileIn').onchange = e => { importFiles([...e.target.files].map(f => ({ file: f }))); e.target.value = ''; };
 $('#playbtn').onclick = togglePlay;
-$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks;
+$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#gapB').onclick = gapDialog;
 $('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? rangeDelete() : deleteSel(); $('#silB').onclick = pausesDialog;
 $('#undoB').onclick = undo; $('#redoB').onclick = redo; $('#exportB').onclick = exportDialog;
 $('#zoomB').onclick = addZoom; $('#azoomB').onclick = autoZoomDialog; $('#splitScrB').onclick = splitDialog;
@@ -10751,6 +10795,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'o' && !ctrl) { const a2 = ui.range ? ui.range.a : 0; ui.range = ui.t - a2 > 0.05 ? { a: a2, b: ui.t } : null; updateRangeBar(); }
   else if (k === 's' && !ctrl) splitAt();
   else if (k === 'm' && !ctrl) addMark();
+  else if (k === 'g' && !ctrl) gapDialog();
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); ui.range ? rangeDelete() : deleteSel(); }
   else if (k === 'arrowleft') { e.preventDefault(); seek(ui.t - (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'arrowright') { e.preventDefault(); seek(ui.t + (e.shiftKey ? 1 : 1 / fps0())); }
