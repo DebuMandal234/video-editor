@@ -1484,6 +1484,13 @@ const GFX = (() => {
     else if (m === 'spin') ctx.rotate(t * 1.4 * Math.min(1, k) * (g.loopAmt ?? 1) / Math.max(0.01, (g.loopAmt ?? 1)));
     else if (m === 'jelly') { const w = Math.sin(t * 7) * 0.06 * k; ctx.scale(1 + w, 1 - w); }
   }
+  // slow turn: from one angle to another, starting at a time and taking a few seconds
+  function rotAngle(g, lt) {
+    const a0 = g.rotFrom || 0, a1 = g.rotTo ?? a0; if (!a0 && !a1) return 0;
+    const p = clamp((lt - (g.rotAt ?? 0)) / Math.max(0.05, g.rotDur ?? 2)), e = g.rotEase === 'steady' ? p : eInOut(p);
+    let k = e; if (g.rotBack) { const q = clamp((lt - (g.rotAt ?? 0) - (g.rotDur ?? 2) - (g.rotHold ?? 1)) / Math.max(0.05, g.rotDur ?? 2)); k = e - (g.rotEase === 'steady' ? q : eInOut(q)); }
+    return (a0 + (a1 - a0) * k) * Math.PI / 180;
+  }
   function shade(hex, amt) {
     const n = parseInt(hex.slice(1), 16); let r = n >> 16, gg = (n >> 8) & 255, b = n & 255;
     r = clamp(r + amt, 0, 255); gg = clamp(gg + amt, 0, 255); b = clamp(b + amt * 1.6, 0, 255);
@@ -4368,7 +4375,7 @@ const GFX = (() => {
     const inP = clamp(lt / IN), outP = clamp((g.dur - lt) / OUT), fade = Math.min(eOut(clamp(lt / 0.3)), eOut(outP)) * parentAlpha(g, lt);
     ctx.save(); if (g.parent) parentFx(ctx, g, lt, W, H);
     const P = poseAt(g, lt);
-    ctx.translate(P.x * W, P.y * H); ctx.scale(S0 * P.s, S0 * P.s); loopMove(ctx, g, lt); if (g.flipH || g.flipV) ctx.scale(g.flipH ? -1 : 1, g.flipV ? -1 : 1);
+    ctx.translate(P.x * W, P.y * H); ctx.scale(S0 * P.s, S0 * P.s); loopMove(ctx, g, lt); { const ra = rotAngle(g, lt); if (ra) ctx.rotate(ra); } if (g.flipH || g.flipV) ctx.scale(g.flipH ? -1 : 1, g.flipV ? -1 : 1);
     const env2 = { ...env, S: S0 * P.s };
     const x0 = -L.w / 2, y0 = -L.h / 2, A = g.accent || '#7c5cff', TC = g.textColor || '#fff';
     ctx.globalAlpha = fade;
@@ -4898,7 +4905,7 @@ const GFX = (() => {
     const r = pipRect(p, W, H, sw, sh, lt), S = W / RW, D = 0.45;
     const inP = p.joinIn ? 1 : clamp(lt / D), outP = p.joinOut ? 1 : clamp((p.dur - lt) / D), e = eBack(inP), eo = eOut(outP);
     ctx.save(); if (p.parent) parentFx(ctx, p, lt, W, H); ctx.globalAlpha = (p.anim === 'none' ? 1 : Math.min(eOut(inP), eo)) * parentAlpha(p, lt);
-    const cx = r.x + r.w / 2, cy = r.y + r.h / 2; ctx.translate(cx, cy);
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2; ctx.translate(cx, cy); { const ra = rotAngle(p, lt); if (ra) ctx.rotate(ra); }
     if (p.anim === 'pop') { const s = (0.4 + 0.6 * e) * (0.85 + 0.15 * eo); ctx.scale(s, s); }
     else if (p.anim === 'slide') ctx.translate((1 - eOut(inP)) * (W - r.x + 40) + (1 - eo) * (W - r.x + 40), 0);
     else if (p.anim === 'zoom') { const s = 1 + (1 - eOut(inP)) * 0.25; ctx.scale(s, s); }
@@ -5967,7 +5974,7 @@ const GFX = (() => {
     warpGrid(ctx, tiltCan, bb, n, n, (a, c) => { const X = bb.x + a * bb.w - cx, Y = bb.y + c * bb.h - cy;
       const X1 = X * cY, Z1 = X * sY, Y2 = Y * cX - Z1 * sX, Z2 = Y * sX + Z1 * cX, s = f / (f + Z2); return [cx + X1 * s, cy + Y2 * s]; });
   }
-  return { TEXT_IN, TEXT_LOOP, LOOP_MOVES, SHAPES, shapePaths, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
+  return { rotAngle, TEXT_IN, TEXT_LOOP, LOOP_MOVES, SHAPES, shapePaths, fillAt, EXIT_SIDES, EXITS, exitDur, isPts, NEW_KINDS, waEnd: g => { const S = waSchedule(g); return Math.max(0, ...S.ev.map(e => e.at + (e.d || 0)), ...S.taps.map(t => t.at + 1)); }, waTaps, waSchedule, makeRef, WEB_ELS, WEB_GROUPS, DEVICES, paintCanvas, unparent, parentOf, setObjSource: f => { findObj = f; }, ICONSET, EXTRA_KINDS, setLevelSource: f => { levelOf = f; }, TIME_KINDS, todayISO, STORY_KINDS, DATA_KINDS, MAPNAMES, dTime, UI_KINDS, cursorAt, cursorPlan, uiTime, pipPath, cropRect, viewRect, zoomView, calloutHandles, calloutPoints, toLocal, pipRect, drawPip, poseAt, editTarget, moveSounds, MOVE_STYLES, setImageSource: f => { imageOf = f; }, drawFlip, setVideoSource: f => { videoSrc = f; }, setExportFrames: m => { exportFrames = m; }, TYPES, FONTS, TITLE_STYLES, ENTRY, create, norm, draw, bounds, sounds, layout, itemTime, resizable };
 })();
 
 /* ---------------- VoicePro: broadcast-style voice processing ----------------
@@ -8501,6 +8508,23 @@ function seg(o, key, opts, after) {
 const flipRow = o => { const r = el('div', { class: 'row', style: 'flex-wrap:wrap' });
   for (const [k, lab] of [['flipH', '⇋ Flip left ↔ right'], ['flipV', '⇅ Flip upside down']]) r.append(el('button', { class: 'btn' + (o[k] ? ' pri' : ''), onclick: () => { o[k] = !o[k]; fcache.has = false; commit(); dirty(); renderProps(); } }, lab));
   return r; };
+function rotUI(p, o) {       // turn slowly from one angle to another
+  const box = el('div', { class: 'card', style: 'padding:10px;margin:10px 0' }); box.appendChild(el('div', { style: 'font-weight:700;margin-bottom:4px' }, '🔄 Turn slowly'));
+  o.rotFrom ??= 0; o.rotTo ??= 0; o.rotAt ??= 0; o.rotDur ??= 2; o.rotHold ??= 1;
+  const seeIt = () => { seek(o.start + Math.max(0, (o.rotAt || 0) - 0.3)); startPlay(); };
+  box.appendChild(F('Start angle', slider(o, 'rotFrom', -360, 360, 1, v => v + '°')));
+  box.appendChild(F('Turn to angle', slider(o, 'rotTo', -360, 360, 1, v => v + '°'), 'Example: 0° → 45° tilts it. 0° → 360° turns it once all the way round.'));
+  const q = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }); for (const v of [-90, -45, 0, 45, 90, 180, 360]) q.append(el('button', { class: 'btn sm' + (o.rotTo === v ? ' pri' : ''), onclick: () => { o.rotTo = v; commit(); dirty(); renderProps(); seeIt(); } }, v + '°'));
+  box.appendChild(F('', q));
+  box.appendChild(F('Starts turning at (seconds after it appears)', numIn(o, 'rotAt', 0, 3600, 0.1)));
+  box.appendChild(F('Turning takes', slider(o, 'rotDur', 0.2, 20, 0.1, v => v.toFixed(1) + 's'), 'Bigger = slower.'));
+  box.appendChild(F('Movement', segUI(o, 'rotEase', [['Smooth', 'smooth'], ['Steady speed', 'steady']])));
+  box.appendChild(F('', toggle('Turn back afterwards', o, 'rotBack', () => renderProps())));
+  if (o.rotBack) box.appendChild(F('Wait before turning back', slider(o, 'rotHold', 0, 10, 0.1, v => v.toFixed(1) + 's')));
+  box.appendChild(el('button', { class: 'btn', onclick: seeIt }, '▶ See the turn'));
+  p.appendChild(box);
+}
+function segUI(o, key, opts) { const w = el('div', { class: 'chips' }); for (const [lab, v] of opts) { const b = el('button', { class: (o[key] || opts[0][1]) === v ? 'on' : '' }, lab); b.onclick = () => { o[key] = v; w.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === b)); commit(); dirty(); }; w.appendChild(b); } return w; }
 function toggle(label, o, key, after) {
   const r = el('div', { class: 'tog' }), b = el('button', { class: 'switch' + (o[key] ? ' on' : '') }); r.append(el('span', {}, label), b);
   b.onclick = () => { o[key] = !o[key]; b.classList.toggle('on', !!o[key]); if (after) after(); commit(); dirty(); }; return r;
@@ -9589,6 +9613,7 @@ function renderProps() {
     const fs = el('select', { class: 'inp' }); if (!noText) for (const f of GFX.FONTS) { const op = el('option', { value: f, style: `font-family:'${f}'` }, f); if (o.font === f) op.selected = true; fs.appendChild(op); }
     fs.onchange = () => { o.font = fs.value; commit(); dirty(); }; if (!noText) p.appendChild(F('Font', fs));
     p.appendChild(F('Flip (mirror)', flipRow(o), 'Flip it like a mirror — sideways or upside down.'));
+    rotUI(p, o);
     sec('Animation');
     const chips = (key, opts) => { const w = el('div', { class: 'chips' });
       for (const [label, val] of opts) { const b2 = el('button', { class: o[key] === val ? 'on' : '' }, label);
@@ -9747,6 +9772,7 @@ function renderProps() {
     p.appendChild(F('Face position', ib, 'Drag the picture inside the frame to centre the face. Mouse wheel zooms in and out.'));
     p.appendChild(F('Zoom inside', slider(o, 'zoom', 1, 4, 0.01, v => v.toFixed(2) + '×')));
     p.appendChild(F('Flip', flipRow(o)));
+    rotUI(p, o);
     p.appendChild(F('Border', slider(o, 'border', 0, 30, 1, v => v ? v + 'px' : 'None')));
     p.appendChild(F('Border colour', colors(o, 'borderColor')));
     const abs = el('div', { class: 'chips' });
