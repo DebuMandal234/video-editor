@@ -1491,6 +1491,24 @@ const GFX = (() => {
     let k = e; if (g.rotBack) { const q = clamp((lt - (g.rotAt ?? 0) - (g.rotDur ?? 2) - (g.rotHold ?? 1)) / Math.max(0.05, g.rotDur ?? 2)); k = e - (g.rotEase === 'steady' ? q : eInOut(q)); }
     return (a0 + (a1 - a0) * k) * Math.PI / 180;
   }
+  // remove a logo's plain background: flood from the edges, clearing pixels close to the edge colour
+  const _cutCache = new Map();
+  function cutBg(im, tol) {
+    if (!im) return im; const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height; if (!w || !h) return im;
+    const key = im; let ent = _cutCache.get(key); if (ent && ent.tol === tol) return ent.c;
+    try {
+      const sc = Math.min(1, 900 / Math.max(w, h)), W2 = Math.max(1, Math.round(w * sc)), H2 = Math.max(1, Math.round(h * sc));
+      const c = document.createElement('canvas'); c.width = W2; c.height = H2; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, W2, H2);
+      const d = x.getImageData(0, 0, W2, H2), p = d.data;
+      const cs = [[0, 0], [W2 - 1, 0], [0, H2 - 1], [W2 - 1, H2 - 1]].map(([a, b]) => { const i = (b * W2 + a) * 4; return [p[i], p[i + 1], p[i + 2], p[i + 3]]; });
+      const T = 18 + tol * 140, T2 = T * T, seen = new Uint8Array(W2 * H2), st = [];
+      const near = i => { if (p[i * 4 + 3] < 20) return true; for (const q of cs) { if (q[3] < 20) continue; const dr = p[i * 4] - q[0], dg = p[i * 4 + 1] - q[1], db = p[i * 4 + 2] - q[2]; if (dr * dr + dg * dg + db * db <= T2) return true; } return false; };
+      for (let a = 0; a < W2; a++) { st.push(a, (H2 - 1) * W2 + a); } for (let b = 0; b < H2; b++) { st.push(b * W2, b * W2 + W2 - 1); }
+      while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (!near(i)) continue; p[i * 4 + 3] = 0; const a = i % W2, b = (i / W2) | 0;
+        if (a > 0) st.push(i - 1); if (a < W2 - 1) st.push(i + 1); if (b > 0) st.push(i - W2); if (b < H2 - 1) st.push(i + W2); }
+      x.putImageData(d, 0, 0); _cutCache.set(key, { tol, c }); return c;
+    } catch (e) { return im; }
+  }
   function shade(hex, amt) {
     const n = parseInt(hex.slice(1), 16); let r = n >> 16, gg = (n >> 8) & 255, b = n & 255;
     r = clamp(r + amt, 0, 255); gg = clamp(gg + amt, 0, 255); b = clamp(b + amt * 1.6, 0, 255);
@@ -4114,10 +4132,15 @@ const GFX = (() => {
       for (let i = 0; i < n; i++) { const [x, y] = pos(i), pi = eBack(clamp((lt - 0.1 - i * 0.04) / 0.4)); if (pi <= 0) continue; const nm = names[i % Math.max(1, names.length)] || 'Customer ' + (i + 1), h = hits[i];
         ctx.save(); ctx.translate(x, y); ctx.scale(pi * (1 + h * 0.15), pi * (1 + h * 0.15)); ctx.beginPath(); ctx.arc(0, 0, 38, 0, 7); ctx.fillStyle = cols[i % cols.length]; ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 12; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke();
         txt(ctx, nm.slice(0, 1).toUpperCase(), 0, 12, `800 32px ${FF}`, '#fff', 'center', false); txt(ctx, nm, 0, 66, `600 ${20 * g.b1}px ${FF}`, TC, 'center'); ctx.restore(); }
-      const hub = 1 + hubHit * 0.12, im = imageOf(g.avatar); ctx.save(); ctx.scale(ap * hub, ap * hub); ctx.beginPath(); ctx.arc(0, 0, 92, 0, 7); ctx.fillStyle = '#25d366'; ctx.shadowColor = 'rgba(37,211,102,0.6)'; ctx.shadowBlur = 40; ctx.fill(); ctx.shadowBlur = 0;
-      if (im) { ctx.save(); ctx.beginPath(); ctx.arc(0, 0, 80, 0, 7); ctx.clip(); coverDraw(ctx, { img: im, w: im.width, h: im.height }, -80, -80, 160, 160); ctx.restore(); } else ic('chat', 0, -4, 96, '#fff', 2.2);
-      ctx.restore(); txt(ctx, g.cname || '', 0, 130, `800 ${32 * g.h1}px ${FF}`, TC, 'center');
-      if (g.counter !== false) { const tot = Math.round((g.total || 0) * clamp((lt - 0.6) / Math.max(1, g.dur - 1.5))); txt(ctx, tot.toLocaleString('en-IN') + (dirs === 'out' ? ' messages sent' : ' messages received'), 0, 172, `600 ${24 * g.b1}px ${FF}`, '#25d366', 'center'); }
+      const hub = 1 + hubHit * 0.12, im0 = imageOf(g.avatar), im = im0 && g.logoCut ? cutBg(im0, g.logoTol ?? 0.25) : im0, hs = g.logoSize ?? 1, hb = g.hubBg || 'green', hcol = hb === 'green' ? '#25d366' : hb === 'white' ? '#ffffff' : (g.hubCol || '#25d366');
+      ctx.save(); ctx.scale(ap * hub * hs, ap * hub * hs);
+      if (hb !== 'none') { ctx.beginPath(); ctx.arc(0, 0, 92, 0, 7); ctx.fillStyle = hcol; ctx.shadowColor = hb === 'white' ? 'rgba(0,0,0,0.3)' : hcol; ctx.shadowBlur = 40; ctx.fill(); ctx.shadowBlur = 0; }
+      if (im) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+        if (g.logoFit === 'fill') { ctx.save(); ctx.beginPath(); ctx.arc(0, 0, hb === 'none' ? 92 : 80, 0, 7); ctx.clip(); coverDraw(ctx, { img: im, w: iw, h: ih }, -92, -92, 184, 184); ctx.restore(); }
+        else { const box = hb === 'none' ? 184 : 124, k = Math.min(box / iw, box / ih); if (hb === 'none') { ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 18; } ctx.drawImage(im, -iw * k / 2, -ih * k / 2, iw * k, ih * k); ctx.shadowBlur = 0; } }
+      else ic('chat', 0, -4, 96, hb === 'white' ? '#25d366' : '#fff', 2.2);
+      ctx.restore(); txt(ctx, g.cname || '', 0, 92 * hs + 38, `800 ${32 * g.h1}px ${FF}`, TC, 'center');
+      if (g.counter !== false) { const tot = Math.round((g.total || 0) * clamp((lt - 0.6) / Math.max(1, g.dur - 1.5))); txt(ctx, tot.toLocaleString('en-IN') + (dirs === 'out' ? ' messages sent' : ' messages received'), 0, 92 * (g.logoSize ?? 1) + 80, `600 ${24 * g.b1}px ${FF}`, '#25d366', 'center'); }
       return;
     }
     if (g.kind === 'chatlist') {
@@ -9019,6 +9042,15 @@ function renderProps() {
       p.appendChild(F('Direction', chipSet('dir', [['📥 Customers → you', 'in'], ['📤 You → customers (bulk)', 'out'], ['🔁 Both', 'both']])));
       p.appendChild(F('Your business name', textIn(o, 'cname')));
       { const r = el('div', { class: 'row' }); r.append(imgSelect(o.avatar, v => { o.avatar = v; commit(); dirty(); }, '— chat icon —'), el('button', { class: 'btn', onclick: () => pickImages(l => { o.avatar = l[0].id; commit(); dirty(); renderProps(); }) }, ICON.plus + ' Logo')); p.appendChild(F('Logo in the middle', r)); }
+      o.logoSize ??= 1; o.hubBg ??= 'green'; o.logoFit ??= 'fit';
+      p.appendChild(F('Logo size', slider(o, 'logoSize', 0.4, 2.5, 0.05, v => Math.round(v * 100) + '%')));
+      p.appendChild(F('Circle behind the logo', chipSet('hubBg', [['🟢 Green', 'green'], ['⚪ White', 'white'], ['🎨 My colour', 'colour'], ['🚫 No circle', 'none']], () => renderProps())));
+      if (o.hubBg === 'colour') p.appendChild(F('Circle colour', colors(o, 'hubCol')));
+      if (o.avatar) {
+        p.appendChild(F('Logo inside the circle', chipSet('logoFit', [['Show whole logo', 'fit'], ['Fill the circle', 'fill']])));
+        p.appendChild(F('', toggle('Remove the logo picture\'s background', o, 'logoCut', () => renderProps()), 'Clears the plain colour around your logo (taken from the picture\'s corners).'));
+        if (o.logoCut) { o.logoTol ??= 0.25; p.appendChild(F('How much to remove', slider(o, 'logoTol', 0, 1, 0.01, v => Math.round(v * 100) + '%'), 'Raise it if some background is left; lower it if part of the logo disappears.')); }
+      }
       p.appendChild(F('Number of customers', slider(o, 'count', 3, 30, 1, v => v))); p.appendChild(F('Messages per second', slider(o, 'rate', 0.5, 20, 0.5, v => v)));
       p.appendChild(F('Customer names (one per line)', textIn(o, 'names', true)));
       p.appendChild(F('', toggle('Show a message counter', o, 'counter'))); if (o.counter !== false) p.appendChild(F('Counter goes up to', numIn(o, 'total', 0, 100000000, 1)));
