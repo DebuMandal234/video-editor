@@ -2916,8 +2916,8 @@ const GFX = (() => {
   const ICONS = {}; for (const cat in ICONSET) Object.assign(ICONS, ICONSET[cat]);
   const iconPath = (() => { const c = new Map(); return n => { if (!c.has(n)) c.set(n, typeof Path2D !== 'undefined' ? new Path2D(ICONS[n] || ICONS.star) : null); return c.get(n); }; })();
   /* ================= YouTube helpers: engagement, explainers, fun, social, practical ================= */
-  const EXTRA_KINDS = ['icons', 'arrow', 'subscribe', 'upnext', 'countdown', 'vprogress', 'reactions', 'rating', 'pricetag', 'tipbox', 'confetti', 'shake', 'timecard', 'waveform', 'socials', 'qr', 'comment', 'blurhide', 'watermark'];
-  const FULL_EXTRA = ['confetti', 'shake', 'timecard'];
+  const EXTRA_KINDS = ['icons', 'arrow', 'subscribe', 'upnext', 'countdown', 'vprogress', 'reactions', 'rating', 'pricetag', 'tipbox', 'confetti', 'shake', 'timecard', 'waveform', 'socials', 'qr', 'comment', 'blurhide', 'watermark', 'wipe'];
+  const FULL_EXTRA = ['confetti', 'shake', 'timecard', 'wipe'];
   Object.assign(TYPES, {
     icons: { name: 'Icons', desc: '170+ ready icons that pop, bounce, spin or draw', dur: 4, anim: 'fade',
       def: { icons: ['play', 'heart', 'bell'], labels: '', ibg: 'circle', ianim: 'pop', iloop: 'float', color: '#ffffff', isize: 1, ithick: 1, gap: 0.25, x: 0.5, y: 0.5 }, slots: { main: ['Sound for each icon', 'pop'] } },
@@ -2946,6 +2946,8 @@ const GFX = (() => {
       def: { burst: 'center', count: 160 }, slots: { main: ['Burst sound', 'shimmer'] } },
     shake: { name: 'Screen shake + flash', desc: 'The video shakes with a white flash', dur: 0.8, anim: 'fade',
       def: { strength: 1, flash: true }, slots: { main: ['Hit sound', 'boom'] } },
+    wipe: { name: 'Transition (full-screen wipe)', desc: 'Colourful wipe across the screen — slides, circles, dots, waves, glitch… put it where one part changes to the next', dur: 1.2, anim: 'fade',
+      def: { wstyle: 'slide', pal: 'brand', wdir: 'right', text: '' }, slots: { main: ['Transition sound', 'whoosh'] } },
     timecard: { name: '“Later…” title card', desc: '“Meanwhile…” or “3 hours later” full-screen card', dur: 2.5, anim: 'fade',
       def: { text: '3 HOURS LATER…', tstyle: 'burst' }, slots: { main: ['Entry sound', 'whoosh'] } },
     waveform: { name: 'Sound wave', desc: 'Bars that move with your voice', dur: 6, anim: 'fade',
@@ -3020,6 +3022,75 @@ const GFX = (() => {
           ctx.save(); ctx.beginPath(); ctx.rect(0, 0, EW, EH); ctx.clip(); ctx.translate(cx + ox * f, cy + oy * f); ctx.rotate(Math.sin(lt * 50) * 0.012 * decay * (g.strength ?? 1)); ctx.scale(k, k); ctx.translate(-cx, -cy);
           try { ctx.drawImage(b.src, 0, 0, b.sw, b.sh, b.dx, b.dy, b.dw, b.dh); } catch (e) {} ctx.restore(); ctx.setTransform(EW / RW, 0, 0, EH / RH, 0, 0); }
         if (g.flash) { const fa = Math.max(0, 1 - lt / 0.25) * 0.85; if (fa > 0) { ctx.fillStyle = `rgba(255,255,255,${fa.toFixed(3)})`; ctx.fillRect(0, 0, RW, RH); } }
+        return;
+      }
+      if (g.kind === 'wipe') {
+        const st = g.wstyle || 'slide', P = (g.pal || 'brand'), PALS = { brand: ['#7c5cff', '#22d3ee', '#f472b6'], whatsapp: ['#25d366', '#128c7e', '#075e54'], sunset: ['#f97316', '#f43f5e', '#facc15'], ocean: ['#2563eb', '#06b6d4', '#a5f3fc'], mono: ['#0f172a', '#334155', '#f8fafc'], candy: ['#ec4899', '#a855f7', '#fde047'], fire: ['#dc2626', '#f97316', '#fbbf24'], mint: ['#10b981', '#a7f3d0', '#064e3b'] };
+        const C = P === 'own' ? [g.c1 || '#7c5cff', g.c2 || '#22d3ee', g.c3 || '#f472b6'] : (PALS[P] || PALS.brand);
+        const u = clamp(lt / Math.max(0.2, g.dur) * 2, 0, 2), a = clamp(u), b = clamp(u - 1), EI = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        const ang = { right: 0, left: Math.PI, down: Math.PI / 2, up: -Math.PI / 2 }[g.wdir || 'right'] ?? 0, D = Math.hypot(RW, RH) + 40, cx = RW / 2, cy = RH / 2;
+        const lag = (x, j, n, span = 0.35) => EI(clamp((x - j * span / Math.max(1, n - 1)) / (1 - span)));
+        const rot = () => { ctx.translate(cx, cy); ctx.rotate(ang); };
+        ctx.save();
+        if (st === 'slide' || st === 'diag' || st === 'chevron') {          // 3 layered panels sweep across and carry on out
+          rot(); const sk = st === 'diag' ? 0.45 : 0, ch = st === 'chevron';
+          for (let j = 2; j >= 0; j--) { const ki = lag(a, 2 - j, 3), ko = lag(b, j, 3), x1 = -D / 2 - D * (1 + sk) + (D * (1 + sk)) * ki + (D * (1 + sk)) * ko, x2 = x1 + D * (1 + sk);
+            if (ki <= 0 || ko >= 1) continue; ctx.fillStyle = C[j]; ctx.beginPath();
+            if (ch) { const m = D * 0.25; ctx.moveTo(x1, -D / 2); ctx.lineTo(x2, -D / 2); ctx.lineTo(x2 + m, 0); ctx.lineTo(x2, D / 2); ctx.lineTo(x1, D / 2); ctx.lineTo(x1 + m, 0); }
+            else { const s = D * sk / 2; ctx.moveTo(x1 + s, -D / 2); ctx.lineTo(x2 + s, -D / 2); ctx.lineTo(x2 - s, D / 2); ctx.lineTo(x1 - s, D / 2); }
+            ctx.closePath(); ctx.fill(); } }
+        else if (st === 'bars' || st === 'stripes') {   // many bars, each one a little later
+          rot(); const n = st === 'bars' ? 6 : 14, h = D / n;
+          for (let i = 0; i < n; i++) { const ki = lag(a, i, n, 0.5), ko = lag(b, i, n, 0.5); if (ki <= 0 || ko >= 1) continue; const x1 = -D / 2 - D + D * ki + D * ko;
+            ctx.fillStyle = C[i % 3]; ctx.fillRect(x1, -D / 2 + i * h - 1, D, h + 2); } }
+        else if (st === 'split') {    // two doors close, then open
+          const k = u < 1 ? EI(a) : 1 - EI(b), hh = RH / 2 * k; ctx.fillStyle = C[0]; ctx.fillRect(0, 0, RW, hh); ctx.fillStyle = C[1]; ctx.fillRect(0, RH - hh, RW, hh);
+          if (k > 0.02) { ctx.fillStyle = C[2]; ctx.fillRect(0, hh - 10, RW, 10); ctx.fillRect(0, RH - hh, RW, 10); } }
+        else if (st === 'circle' || st === 'rings') {   // circle grows to cover, then a hole opens in the middle
+          const R = Math.hypot(RW, RH) / 2 + 20, n = st === 'rings' ? 3 : 1;
+          for (let j = 0; j < (st === 'rings' ? 3 : 1); j++) { const ki = st === 'rings' ? lag(a, j, 3, 0.4) : EI(a), ko = st === 'rings' ? lag(b, 2 - j, 3, 0.4) : EI(b); if (ki <= 0 || ko >= 1) continue;
+            ctx.beginPath(); ctx.arc(cx, cy, R * ki, 0, 7); if (ko > 0) ctx.arc(cx, cy, R * ko, 0, 7, true); ctx.fillStyle = C[j]; ctx.fill(); } }
+        else if (st === 'dots' || st === 'squares') {   // grid of dots / tiles grow in a wave, then shrink away
+          const cols = 16, rows = 9, cw = RW / cols, chh = RH / rows, dx = Math.cos(ang), dy = Math.sin(ang);
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const x = (c + 0.5) * cw, y = (r + 0.5) * chh, ord = ((x - cx) * dx + (y - cy) * dy) / (RW * Math.abs(dx) + RH * Math.abs(dy) + 1) + 0.5;
+            const ki = EI(clamp((a - ord * 0.45) / 0.55)), ko = EI(clamp((b - ord * 0.45) / 0.55)), k = ki * (1 - ko); if (k <= 0) continue; ctx.fillStyle = C[(r + c) % 3];
+            if (st === 'dots') { ctx.beginPath(); ctx.arc(x, y, Math.hypot(cw, chh) * 0.62 * k, 0, 7); ctx.fill(); }
+            else { ctx.save(); ctx.translate(x, y); ctx.rotate((1 - k) * Math.PI / 2); ctx.fillRect(-cw / 2 * k - 1, -chh / 2 * k - 1, cw * k + 2, chh * k + 2); ctx.restore(); } } }
+        else if (st === 'wave') {     // liquid edge with a wavy front
+          rot(); for (let j = 2; j >= 0; j--) { const ki = lag(a, 2 - j, 3), ko = lag(b, j, 3); if (ki <= 0 || ko >= 1) continue; const amp = 70, x1 = -D / 2 - D - amp * 2 + (D + amp * 2) * (ki + ko), x2 = x1 + D + amp * 2;
+            ctx.beginPath(); ctx.moveTo(x1, -D / 2); for (let y = -D / 2; y <= D / 2; y += 24) ctx.lineTo(x2 - amp + Math.sin(y / 90 + lt * 8 + j) * amp, y);
+            for (let y = D / 2; y >= -D / 2; y -= 24) ctx.lineTo(x1 + (ko > 0 ? amp + Math.sin(y / 90 + lt * 8 + j) * amp : 0), y); ctx.closePath(); ctx.fillStyle = C[j]; ctx.fill(); } }
+        else if (st === 'clock') {    // radial sweep like a clock hand
+          const R = D, k1 = EI(a), k2 = EI(b); for (let j = 0; j < 2; j++) { const s0 = -Math.PI / 2 + Math.PI * 2 * (j ? k2 : 0), e0 = -Math.PI / 2 + Math.PI * 2 * k1; if (j || e0 <= s0) continue;
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, -Math.PI / 2 + Math.PI * 2 * k2, e0); ctx.closePath(); ctx.fillStyle = C[0]; ctx.fill();
+            ctx.save(); ctx.strokeStyle = C[1]; ctx.lineWidth = 18; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(u < 1 ? e0 : -Math.PI / 2 + Math.PI * 2 * k2) * R, cy + Math.sin(u < 1 ? e0 : -Math.PI / 2 + Math.PI * 2 * k2) * R); if (k1 < 1 || (k2 > 0 && k2 < 1)) ctx.stroke(); ctx.restore(); } }
+        else if (st === 'zoom') {     // rectangles rush out from the middle (tunnel)
+          for (let j = 0; j < 3; j++) { const ki = lag(a, j, 3, 0.45), ko = lag(b, 2 - j, 3, 0.45); if (ki <= 0 || ko >= 1) continue; const w = RW * 1.1 * ki, h = RH * 1.1 * ki, w2 = RW * 1.1 * ko, h2 = RH * 1.1 * ko;
+            ctx.save(); ctx.translate(cx, cy); ctx.rotate((1 - ki) * 0.6 * (j % 2 ? -1 : 1)); ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); if (ko > 0) { ctx.rect(w2 / 2, -h2 / 2, -w2, h2); } ctx.fillStyle = C[j]; ctx.fill('evenodd'); ctx.restore(); } }
+        else if (st === 'ink' || st === 'shapes') {    // blobs / shapes burst and join to fill, then melt away
+          const rnd = seeded(g.id + st), n = st === 'ink' ? 9 : 34;
+          for (let i = 0; i < n; i++) { const px = rnd() * RW, py = rnd() * RH, d0 = rnd() * 0.4, sz = (st === 'ink' ? 0.55 : 0.28) * RW * (0.7 + rnd() * 0.6), kind = Math.floor(rnd() * 3), sp = rnd() * 6;
+            const ki = EI(clamp((a - d0) / 0.6)), ko = EI(clamp((b - d0 * 0.6) / 0.6)), k = ki * (1 - ko); if (k <= 0) continue; ctx.fillStyle = C[i % 3]; ctx.save(); ctx.translate(px, py); ctx.rotate(sp + lt * 2);
+            const r = sz * k; ctx.beginPath();
+            if (st === 'ink') { for (let s = 0; s <= 24; s++) { const t2 = s / 24 * Math.PI * 2, rr2 = r * (1 + 0.12 * Math.sin(t2 * 5 + i) + 0.08 * Math.sin(t2 * 3 + lt * 6)); ctx.lineTo(Math.cos(t2) * rr2, Math.sin(t2) * rr2); } }
+            else if (kind === 0) ctx.arc(0, 0, r, 0, 7); else if (kind === 1) { for (let s = 0; s < 10; s++) { const t2 = s / 10 * Math.PI * 2, rr2 = s % 2 ? r * 0.5 : r; ctx.lineTo(Math.cos(t2) * rr2, Math.sin(t2) * rr2); } } else { ctx.moveTo(0, -r); ctx.lineTo(r * 0.87, r * 0.5); ctx.lineTo(-r * 0.87, r * 0.5); }
+            ctx.closePath(); ctx.fill(); ctx.restore(); }
+          if (u > 0.85 && u < 1.15) { ctx.fillStyle = C[0]; ctx.globalAlpha = 1 - Math.abs(u - 1) / 0.15; ctx.fillRect(0, 0, RW, RH); ctx.globalAlpha = 1; } }
+        else if (st === 'glitch') {   // sliced bars jump in with colour split
+          const rnd = seeded(g.id + Math.floor(lt * 24)), n = 22, k = u < 1 ? EI(a) : 1 - EI(b);
+          for (let i = 0; i < n; i++) { const y = i * RH / n, on = rnd() < k * 1.15; if (!on) continue; const off = (rnd() - 0.5) * 260 * (1 - k * 0.8);
+            ctx.fillStyle = C[2]; ctx.fillRect(off - 16, y, RW, RH / n + 1); ctx.fillStyle = C[1]; ctx.fillRect(off + 16, y, RW, RH / n + 1); ctx.fillStyle = C[0]; ctx.fillRect(off, y, RW, RH / n + 1); } }
+        else if (st === 'flash') {    // light leak and bright flash (no solid cover)
+          const k = Math.sin(clamp(u / 2) * Math.PI); ctx.globalCompositeOperation = 'lighter';
+          const x = RW * (-0.2 + 1.4 * clamp(u / 2)), gr = ctx.createRadialGradient(x, RH * 0.4, 0, x, RH * 0.4, RW * 0.8); gr.addColorStop(0, hexA(C[0], 0.9 * k)); gr.addColorStop(0.5, hexA(C[1], 0.45 * k)); gr.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = gr; ctx.fillRect(0, 0, RW, RH); ctx.globalCompositeOperation = 'source-over'; const fl = clamp(1 - Math.abs(u - 1) / 0.25); if (fl > 0) { ctx.fillStyle = `rgba(255,255,255,${(fl * 0.95).toFixed(3)})`; ctx.fillRect(0, 0, RW, RH); } }
+        ctx.restore();
+        // optional words / logo while the screen is covered
+        const im = imageOf(g.logo), tx = (g.text || '').trim();
+        if ((tx || im) && st !== 'flash') { const q = clamp(1 - Math.abs(u - 1) / 0.32), pe = eBack(clamp((u - 0.68) / 0.3)); if (q > 0) { ctx.save(); ctx.globalAlpha = Math.min(1, q * 1.6); ctx.translate(RW / 2, RH / 2); ctx.scale(pe, pe);
+          let yy = 0; if (im) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, kk = Math.min(320 / iw, 240 / ih); ctx.drawImage(im, -iw * kk / 2, (tx ? -ih * kk - 10 : -ih * kk / 2), iw * kk, ih * kk); yy = 60; }
+          if (tx) { ctx.font = `900 ${110 * g.h1}px ${FF}`; const ls = wrap(ctx, tx, 1600); ls.forEach((l, i) => txt(ctx, l, 0, yy + (i - (ls.length - 1) / 2) * 120 * g.h1 + 38 * g.h1, `900 ${110 * g.h1}px ${FF}`, g.textColor || '#ffffff', 'center')); }
+          ctx.restore(); } }
         return;
       }
       // later card
@@ -6822,6 +6893,7 @@ const ICON = {
   tipbox: '<svg class="i" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>',
   confetti: '<svg class="i" viewBox="0 0 24 24"><path d="m4 20 5-13 8 8zM14 4l1 2M19 5l-2 1M20 10h-2M12 2v2"/></svg>',
   shake: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="5" width="10" height="14" rx="2"/><path d="M3 8v8M21 8v8"/></svg>',
+  wipe: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5l-4 14M14 5l-4 14M19 5l-4 14"/></svg>',
   timecard: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v3l2 2"/></svg>',
   waveform: '<svg class="i" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10"/></svg>',
   socials: '<svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/></svg>',
@@ -8023,6 +8095,7 @@ function addGfx(kind) {
   let t = ui.t; const d = GFX.TYPES[kind].dur, end = videoEnd();
   if (end && t > end - 1) t = Math.max(0, end - d);
   const g = GFX.create(kind, +t.toFixed(2)); if ((kind === 'vprogress' || kind === 'watermark') && end) { g.start = 0; g.dur = +end.toFixed(2); }
+  if (kind === 'wipe') { for (const z of [...proj.pip, ...proj.gfx]) if (Number.isFinite(z.lane)) z.lane++; g.lane = 0; }   // a transition covers everything: put it in front
   proj.gfx.push(g); commit(); select('gfx', g.id);
   if (ui.t < g.start || ui.t > g.start + g.dur) seek(g.start + 1.2); else seek(Math.min(g.start + 1.5, ui.t + 1.5));
   toast(`${GFX.TYPES[kind].name} added — edit the text on the right`);
@@ -9487,6 +9560,18 @@ function renderProps() {
       p.appendChild(F('Where it comes from', chipSet('burst', [['🎉 Middle', 'center'], ['From the top', 'top'], ['From both sides', 'sides']]))); p.appendChild(F('Amount', numIn(o, 'count', 10, 500, 10)));
     }
     if (o.kind === 'shake') { p.appendChild(F('Shake strength', slider(o, 'strength', 0.2, 3, 0.05, v => Math.round(v * 100) + '%'))); p.appendChild(F('', toggle('White flash', o, 'flash'))); }
+    if (o.kind === 'wipe') {
+      const W = [['➡ Slide', 'slide'], ['⟋ Diagonal', 'diag'], ['❯ Arrow', 'chevron'], ['☰ Bars', 'bars'], ['▤ Thin stripes', 'stripes'], ['🚪 Doors', 'split'], ['⬤ Circle', 'circle'], ['◎ Rings', 'rings'],
+        ['⚫ Dots', 'dots'], ['▦ Tiles', 'squares'], ['🌊 Wave', 'wave'], ['🕒 Clock', 'clock'], ['⧈ Zoom tunnel', 'zoom'], ['💧 Ink blobs', 'ink'], ['⭐ Shapes burst', 'shapes'], ['👾 Glitch', 'glitch'], ['✨ Light flash', 'flash']];
+      { const w = el('div', { class: 'chips' }); for (const [lab, v] of W) { const b2 = el('button', { class: (o.wstyle || 'slide') === v ? 'on' : '' }, lab); b2.onclick = () => { o.wstyle = v; commit(); dirty(); renderProps(); seek(o.start + 0.01); startPlay(); }; w.appendChild(b2); }
+        p.appendChild(F('Style', w, 'Click a style to see it play.')); }
+      if (['slide', 'diag', 'chevron', 'bars', 'stripes', 'wave', 'dots', 'squares'].includes(o.wstyle || 'slide')) p.appendChild(F('Direction', chipSet('wdir', [['→ Right', 'right'], ['← Left', 'left'], ['↓ Down', 'down'], ['↑ Up', 'up']])));
+      p.appendChild(F('Colours', chipSet('pal', [['💜 Brand', 'brand'], ['🟢 WhatsApp', 'whatsapp'], ['🌅 Sunset', 'sunset'], ['🌊 Ocean', 'ocean'], ['🍬 Candy', 'candy'], ['🔥 Fire', 'fire'], ['🌿 Mint', 'mint'], ['⬛ Dark', 'mono'], ['🎨 My colours', 'own']], () => renderProps())));
+      if (o.pal === 'own') { p.appendChild(F('Colour 1', colors(o, 'c1'))); p.appendChild(F('Colour 2', colors(o, 'c2'))); p.appendChild(F('Colour 3', colors(o, 'c3'))); }
+      p.appendChild(F('Words in the middle (optional)', textIn(o, 'text'), 'Shown while the screen is covered — like “Part 2” or “Step 3”.'));
+      { const r = el('div', { class: 'row' }); r.append(imgSelect(o.logo, v => { o.logo = v; commit(); dirty(); }, '— no logo —'), el('button', { class: 'btn', onclick: () => pickImages(l => { o.logo = l[0].id; commit(); dirty(); renderProps(); }) }, ICON.plus + ' Logo')); p.appendChild(F('Logo in the middle (optional)', r)); }
+      p.appendChild(F('Speed (length)', slider(o, 'dur', 0.4, 4, 0.05, v => v.toFixed(2) + 's'), 'Place it where your video changes from one part to the next — the middle of it covers the cut.'));
+    }
     if (o.kind === 'timecard') {
       p.appendChild(F('Text', textIn(o, 'text', true))); const q = el('div', { class: 'chips' });
       for (const t of ['MEANWHILE…', '3 HOURS LATER…', 'THE NEXT DAY…', 'A FEW MOMENTS LATER…', 'ONE WEEK LATER…']) { const b2 = el('button', {}, t); b2.onclick = () => { o.text = t; commit(); dirty(); renderProps(); }; q.appendChild(b2); }
@@ -9780,7 +9865,7 @@ function renderProps() {
       p.appendChild(F('Text colour', colors(o, 'color')));
       p.appendChild(F('Weight', seg(o, 'h1b', [['Bold', true], ['Normal', false]])));
     } else {
-      const hn = { bulksend: 'Button & titles', washield: 'Title', icons: 'Icon size', subscribe: 'Channel name', upnext: 'Title', countdown: 'Number', vprogress: 'Bar', rating: 'Title & score', pricetag: 'New price', tipbox: 'Title', timecard: 'Text', socials: 'Names', qr: 'QR', comment: 'Name', watermark: 'Text', clock: 'Time', datecard: 'Date', calendar: 'Month', chapter: 'Title', divider: 'Title', ba: 'Title', compare: 'Titles', quote: 'Quote', speech: 'Text', question: 'Symbol & question', credits: 'Title', process: 'Step text', table: 'Header', dash: 'Numbers', rank: 'Title', stock: 'Title & price', poll: 'Question', chat: 'Name', tooltip: 'Text', spinner: 'Text', appicon: 'Name', button: 'Button text', menu: 'Title', micro: 'Text & number', card: 'Headline', list: 'Title', progress: 'Label & number', lower: 'Name', squares: 'Big text', flow: 'Step text', callout: 'Text', bars: 'Title', pie: 'Title', line: 'Title', counter: 'Number', percent: 'Number', ring: 'Number', notify: 'Sender', people: 'Names under them', mfill: 'Text inside', qrscan: 'Title', msgflood: 'Business name', chatlist: 'Names', warestrict: 'Title', waicons: 'Names', uline: 'Line' }[o.kind] || 'Main text';
+      const hn = { bulksend: 'Button & titles', washield: 'Title', icons: 'Icon size', subscribe: 'Channel name', upnext: 'Title', countdown: 'Number', vprogress: 'Bar', rating: 'Title & score', pricetag: 'New price', tipbox: 'Title', timecard: 'Text', wipe: 'Words', socials: 'Names', qr: 'QR', comment: 'Name', watermark: 'Text', clock: 'Time', datecard: 'Date', calendar: 'Month', chapter: 'Title', divider: 'Title', ba: 'Title', compare: 'Titles', quote: 'Quote', speech: 'Text', question: 'Symbol & question', credits: 'Title', process: 'Step text', table: 'Header', dash: 'Numbers', rank: 'Title', stock: 'Title & price', poll: 'Question', chat: 'Name', tooltip: 'Text', spinner: 'Text', appicon: 'Name', button: 'Button text', menu: 'Title', micro: 'Text & number', card: 'Headline', list: 'Title', progress: 'Label & number', lower: 'Name', squares: 'Big text', flow: 'Step text', callout: 'Text', bars: 'Title', pie: 'Title', line: 'Title', counter: 'Number', percent: 'Number', ring: 'Number', notify: 'Sender', people: 'Names under them', mfill: 'Text inside', qrscan: 'Title', msgflood: 'Business name', chatlist: 'Names', warestrict: 'Title', waicons: 'Names', uline: 'Line' }[o.kind] || 'Main text';
       const bn = { bulksend: 'Message & numbers', washield: 'Line under', icons: 'Names', subscribe: 'Subscriber line', upnext: 'Small line', vprogress: 'Chapter names', rating: 'Score text', pricetag: 'Title & old price', tipbox: 'Text', socials: 'Names', qr: 'Text under', comment: 'Comment', clock: 'Text under', datecard: 'Text under', calendar: 'Days & note', chapter: 'Subtitle', divider: 'Subtitle', ba: 'Labels', compare: 'Points', quote: 'Name', question: 'Text', credits: 'Names', table: 'Cells', dash: 'Labels', rank: 'Names & values', map: 'Pin labels', picto: 'Sentence', poll: 'Answers', chat: 'Messages', process: 'Values', menu: 'Items', card: 'Text', list: 'Points', lower: 'Role', squares: 'Label', bars: 'Labels & numbers', pie: 'Labels & numbers', line: 'Labels & numbers', counter: 'Label', percent: 'Label', ring: 'Label', notify: 'Message' }[o.kind];
       p.appendChild(F('Text colour', colors(o, 'textColor')));
       p.appendChild(F(hn + ' size', (() => { const r = el('div', { class: 'row' }); r.append(slider(o, 'h1', 0.5, 2.5, 0.05, v => Math.round(v * 100) + '%')); return r; })()));
@@ -9800,7 +9885,7 @@ function renderProps() {
       return w; };
     if (o.kind === 'title') p.appendChild(F('Text entry style', chips('style', GFX.TITLE_STYLES), 'Click a style to see it play.'));
     else if (o.kind === 'magnifier') p.appendChild(F('How it comes in', chips('anim', [['Pop', 'pop'], ['Fade', 'fade']])));
-    else if (['pathtrace', 'marker', 'mfill', 'msgflood', 'icons', 'arrow', 'confetti', 'shake', 'timecard', 'vprogress', 'reactions', 'countdown', 'blurhide', 'watermark', 'waveform'].includes(o.kind)) {}
+    else if (['pathtrace', 'marker', 'mfill', 'msgflood', 'icons', 'arrow', 'confetti', 'shake', 'timecard', 'wipe', 'vprogress', 'reactions', 'countdown', 'blurhide', 'watermark', 'waveform'].includes(o.kind)) {}
     else if (GFX.STORY_KINDS.includes(o.kind) && !['compare', 'question'].includes(o.kind) && !(o.kind === 'chapter' && o.cstyle === 'corner')) {}
     else p.appendChild(F(o.kind === 'squares' ? 'How each card comes in' : 'How it comes in', chips('anim', GFX.ENTRY.filter(e => (o.kind !== 'squares' || e[1] !== 'wipe') && (o.kind === 'notify' || e[1] !== 'drop'))), 'Click a style to see it play.'));
     o.loopMove ??= ''; o.loopAmt ??= 1; o.loopSpd ??= 1; if (o.kind === 'title') { o.tloop ??= ''; o.tamt ??= 1; }
@@ -9811,7 +9896,7 @@ function renderProps() {
     sec('Timing');
     p.appendChild(F('Starts at (seconds)', numIn(o, 'start', 0, 36000, 0.1)));
     p.appendChild(F('Shows for', slider(o, 'dur', 1, 60, 0.1, v => v.toFixed(1) + 's')));
-    if ((o.kind !== 'title' || o.glass) && !noText && !['tooltip', 'appicon', 'micro', 'process', 'chat', 'divider', 'credits', 'ba', 'speech', 'datecard', 'arrow', 'countdown', 'vprogress', 'pricetag', 'confetti', 'shake', 'timecard', 'reactions', 'blurhide', 'watermark'].includes(o.kind) && !(o.kind === 'comment' && o.ctheme === 'light') && !(o.kind === 'icons' && o.ibg !== 'glass') && o.kind !== 'device' && o.kind !== 'wachat' && o.kind !== 'wadual' && !GFX.NEW_KINDS.includes(o.kind) && !(o.kind === 'web' && o.wtheme !== 'glass') && !(o.kind === 'waveform' && (!o.box || o.wstyle === 'circle')) && !(o.kind === 'calendar' && o.ctheme === 'light') && !(o.kind === 'chapter' && o.cstyle === 'full') && !(o.kind === 'quote' && !o.glass) && !(o.kind === 'map' && !o.box) && !(o.kind === 'button' && o.bstyle !== 'glass') && (o.box !== false || !['progress', 'counter', 'percent', 'ring', 'bars', 'pie', 'line', 'spinner'].includes(o.kind))) {
+    if ((o.kind !== 'title' || o.glass) && !noText && !['tooltip', 'appicon', 'micro', 'process', 'chat', 'divider', 'credits', 'ba', 'speech', 'datecard', 'arrow', 'countdown', 'vprogress', 'pricetag', 'confetti', 'shake', 'timecard', 'wipe', 'reactions', 'blurhide', 'watermark'].includes(o.kind) && !(o.kind === 'comment' && o.ctheme === 'light') && !(o.kind === 'icons' && o.ibg !== 'glass') && o.kind !== 'device' && o.kind !== 'wachat' && o.kind !== 'wadual' && !GFX.NEW_KINDS.includes(o.kind) && !(o.kind === 'web' && o.wtheme !== 'glass') && !(o.kind === 'waveform' && (!o.box || o.wstyle === 'circle')) && !(o.kind === 'calendar' && o.ctheme === 'light') && !(o.kind === 'chapter' && o.cstyle === 'full') && !(o.kind === 'quote' && !o.glass) && !(o.kind === 'map' && !o.box) && !(o.kind === 'button' && o.bstyle !== 'glass') && (o.box !== false || !['progress', 'counter', 'percent', 'ring', 'bars', 'pie', 'line', 'spinner'].includes(o.kind))) {
       sec('Glass');
       if (o.kind === 'title') p.appendChild(F('', toggle('Show glass box', o, 'glass')));
       const GS = ['#ffffff', '#0e1018', '#7c5cff', '#3b82f6', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899'];
@@ -9835,7 +9920,7 @@ function renderProps() {
       p.appendChild(F('Border thickness', slider(o, 'edgeWidth', 0, 12, 0.2, v => v < 0.1 ? 'None' : v.toFixed(1) + 'px'), 'A thick coloured border also glows a little.'));
     }
     if (o.kind !== 'popout' && o.kind !== 'cursor') movesUI(p, o, 'scale', 0.2, 3);
-    if (!['cursor', 'confetti', 'shake', 'timecard', 'divider', 'credits', 'vprogress', 'watermark'].includes(o.kind)) groupUI(p, o);
+    if (!['cursor', 'confetti', 'shake', 'timecard', 'wipe', 'divider', 'credits', 'vprogress', 'watermark'].includes(o.kind)) groupUI(p, o);
     sec('Size & place');
     p.appendChild(F('Accent colour', colors(o, 'accent')));
     p.appendChild(F('Overall size', slider(o, 'scale', 0.3, 3, 0.05, v => Math.round(v * 100) + '%'), GFX.resizable(o) ? 'Drag the white dots on the video to change width and height freely.' : ''));
