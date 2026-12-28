@@ -2350,7 +2350,7 @@ const GFX = (() => {
       if (g.bstyle === 'double' && !g.banim) { ctx.lineWidth = Math.max(1, lw / 3); ctx.setLineDash([]); const k = 1 - (lw * 2.2) / Math.max(20, Math.min(L.w, L.h)); ctx.save(); ctx.scale(k, k); path(); ctx.stroke(); ctx.restore(); }
       ctx.restore(); }
     ctx.restore();
-    if (L.tl && L.tl.length) { ctx.save(); if (g.pulse && g.tpulse !== false) { const k = 1 + Math.sin(lt * Math.PI * 2 * 0.8) * 0.06 * g.pulse; ctx.scale(k, k); }
+    if (L.tl && L.tl.length) { ctx.save(); if ((g.flipH || g.flipV) && !g.mirrorText) ctx.scale(g.flipH ? -1 : 1, g.flipV ? -1 : 1); if (g.pulse && g.tpulse !== false) { const k = 1 + Math.sin(lt * Math.PI * 2 * 0.8) * 0.06 * g.pulse; ctx.scale(k, k); }
       if (g.rot && g.trot) ctx.rotate(g.rot * Math.PI / 180);
       moveText(ctx, L.tl, { font: L.tf, size: L.ts, color: g.tcol || '#ffffff', align: g.talign || 'center', w: L.tw, style: g.tstyle || 'pop', speed: g.tspeed || 0.05, loop: g.tloop || '', amt: g.tamt ?? 1, start: g.tdelay ?? 0.3, shadow: g.tshadow !== false }, lt);
       ctx.restore(); }
@@ -4368,7 +4368,7 @@ const GFX = (() => {
     const inP = clamp(lt / IN), outP = clamp((g.dur - lt) / OUT), fade = Math.min(eOut(clamp(lt / 0.3)), eOut(outP)) * parentAlpha(g, lt);
     ctx.save(); if (g.parent) parentFx(ctx, g, lt, W, H);
     const P = poseAt(g, lt);
-    ctx.translate(P.x * W, P.y * H); ctx.scale(S0 * P.s, S0 * P.s); loopMove(ctx, g, lt);
+    ctx.translate(P.x * W, P.y * H); ctx.scale(S0 * P.s, S0 * P.s); loopMove(ctx, g, lt); if (g.flipH || g.flipV) ctx.scale(g.flipH ? -1 : 1, g.flipV ? -1 : 1);
     const env2 = { ...env, S: S0 * P.s };
     const x0 = -L.w / 2, y0 = -L.h / 2, A = g.accent || '#7c5cff', TC = g.textColor || '#fff';
     ctx.globalAlpha = fade;
@@ -8861,6 +8861,7 @@ function renderProps() {
           p.appendChild(F('Text keeps moving', chipSet('tloop', GFX.TEXT_LOOP)));
           if (o.tloop) p.appendChild(F('Text movement strength', slider(o, 'tamt', 0.2, 2.5, 0.1, v => Math.round(v * 100) + '%')));
           if (o.pulse) p.appendChild(F('', toggle('Text pulses with the shape', o, 'tpulse')));
+          if (o.flipH || o.flipV) p.appendChild(F('', toggle('Mirror the text too when flipped', o, 'mirrorText')));
         }
       }
       sec('Look and movement');
@@ -9587,6 +9588,7 @@ function renderProps() {
     }
     const fs = el('select', { class: 'inp' }); if (!noText) for (const f of GFX.FONTS) { const op = el('option', { value: f, style: `font-family:'${f}'` }, f); if (o.font === f) op.selected = true; fs.appendChild(op); }
     fs.onchange = () => { o.font = fs.value; commit(); dirty(); }; if (!noText) p.appendChild(F('Font', fs));
+    p.appendChild(F('Flip (mirror)', flipRow(o), 'Flip it like a mirror — sideways or upside down.'));
     sec('Animation');
     const chips = (key, opts) => { const w = el('div', { class: 'chips' });
       for (const [label, val] of opts) { const b2 = el('button', { class: o[key] === val ? 'on' : '' }, label);
