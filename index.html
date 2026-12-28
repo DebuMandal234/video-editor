@@ -4197,6 +4197,10 @@ const GFX = (() => {
       ctx.save(); ctx.translate(0, -10); ctx.scale(lp, lp);
       if (own) { const iw = own.naturalWidth || own.width, ih = own.naturalHeight || own.height, k = 190 / Math.max(iw, ih); ctx.drawImage(own, -iw * k / 2, -ih * k / 2, iw * k, ih * k); }
       else if ((inn === 'whatsapp' || inn === 'business') && WA_DEF[inn === 'whatsapp' ? 'personal' : 'business'] && WA_DEF[inn === 'whatsapp' ? 'personal' : 'business'].complete) { const im = WA_DEF[inn === 'whatsapp' ? 'personal' : 'business']; ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 12; ctx.drawImage(im, -100, -100, 200, 200); }
+      else if (inn === 'cloud') { ctx.save(); ctx.scale(1.35, 1.35); ctx.translate(-2, 0); ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 12; ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-40, 18, 36, Math.PI * 0.5, Math.PI * 1.5); ctx.arc(-4, -18, 48, Math.PI * 1.08, Math.PI * 1.95); ctx.arc(44, 12, 38, Math.PI * 1.45, Math.PI * 0.5); ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+        ctx.fillStyle = C2; ctx.beginPath(); ctx.ellipse(2, 12, 34, 26, 0, 0, Math.PI * 2); ctx.moveTo(-18, 30); ctx.lineTo(-30, 46); ctx.lineTo(-4, 36); ctx.fill();
+        ctx.fillStyle = '#fff'; for (const dx of [-14, 2, 18]) { ctx.beginPath(); ctx.arc(dx, 12, 5.5, 0, Math.PI * 2); ctx.fill(); } ctx.restore(); }
       else if (inn === 'status') { const P2 = iconPath(cur.icn); if (P2) { ctx.save(); ctx.scale(8, 8); ctx.translate(-12, -12); ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff'; ctx.stroke(P2); ctx.restore(); } }
       ctx.restore();
       // badge
@@ -9117,7 +9121,7 @@ function renderProps() {
     if (o.kind === 'washield') {
       const STS = [['🛡 Safe (green)', 'safe'], ['⚠ At risk', 'risk'], ['🔒 Restricted', 'restricted'], ['⦸ Banned', 'banned']];
       p.appendChild(F('Account status', chipSet('sstat', STS, () => renderProps())));
-      p.appendChild(F('Inside the shield', chipSet('sinner', [['WhatsApp icon', 'whatsapp'], ['Business icon', 'business'], ['Big ✓ / ⚠ sign', 'status']])));
+      p.appendChild(F('Inside the shield', chipSet('sinner', [['WhatsApp icon', 'whatsapp'], ['Business icon', 'business'], ['☁ Cloud API icon', 'cloud'], ['Big ✓ / ⚠ sign', 'status']])));
       { const r = el('div', { class: 'row' }); r.append(imgSelect(o.slogo, v => { o.slogo = v; commit(); dirty(); }, '— use the choice above —'), el('button', { class: 'btn', onclick: () => pickImages(l => { o.slogo = l[0].id; commit(); dirty(); renderProps(); }) }, ICON.plus + ' Logo')); p.appendChild(F('Or your own logo inside', r)); }
       p.appendChild(F('Title (empty = automatic)', textIn(o, 'title'))); p.appendChild(F('Line under it (empty = automatic)', textIn(o, 'sub')));
       p.appendChild(F('Shield colour', colors(o, 'scol'), 'Leave as is for green (safe) / red (at risk).'));
