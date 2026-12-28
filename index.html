@@ -1694,8 +1694,11 @@ opt | I agree to the Terms and Privacy Policy | on`;
       c.font = fI; const iw = Math.max(0, ...g.items.map(t => c.measureText(t).width));
       c.font = fT; const tw = c.measureText(g.title || '').width;
       const nat = Math.max(560, Math.min(1700, Math.max(tw, iw + fsI * 2.1) + 110));
-      const w = g.bw ? Math.max(320, g.bw) : nat, contentH = head + g.items.length * rowH + 34;
-      return { w, h: Math.max(contentH, g.bh || 0), head, rowH, fsT, fsI, fT, fI, contentH };
+      const ls = g.lstyle || 'box', sep = ['pills', 'cards', 'ribbon', 'bubbles'].includes(ls), grid = ls === 'grid';
+      if (grid) { const cols = Math.max(1, Math.min(4, g.gcols || 2)), rows = Math.ceil(g.items.length / cols), tileH = Math.max(fsI * 4.6, 180), w = g.bw ? Math.max(420, g.bw) : Math.max(720, Math.min(1800, cols * (Math.min(iw, 520) + fsI * 2 + 60) + 40)), contentH = head + rows * (tileH + 24) + 10;
+        return { w, h: Math.max(contentH, g.bh || 0), head, rowH: tileH + 24, tileH, cols, fsT, fsI, fT, fI, contentH }; }
+      const rH = sep ? rowH + 22 : ls === 'steps' ? rowH * 1.4 : rowH, w = g.bw ? Math.max(320, g.bw) : nat + (sep ? 40 : 0), contentH = head + g.items.length * rH + (sep ? 10 : 34);
+      return { w, h: Math.max(contentH, g.bh || 0), head, rowH: rH, fsT, fsI, fT, fI, contentH };
     }
     if (g.kind === 'progress') {
       const base = 196 + (g.h1 - 1) * 60;
@@ -4856,6 +4859,53 @@ opt | I agree to the Terms and Privacy Policy | on`;
         txt(ctx, String(it.label ?? ''), cx, y0 + L.sh * 0.82, fL, TC, 'center');
         ctx.restore();
       });
+    } else if (g.kind === 'list' && (g.lstyle || 'box') !== 'box') {
+      entry(ctx, g, lt, L); const ls = g.lstyle, TCt = g.tcol || TC, bc = g.bcol || A, shp = g.lshape || 'round', n = g.items.length;
+      const rad = h => shp === 'square' ? 4 : shp === 'pill' ? h / 2 : Math.min(26, h * 0.3);
+      const pal = i => { if (!g.rainbow) return g.ibg || A; const hs = ['#7c5cff', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899', '#3b82f6', '#84cc16']; return hs[i % hs.length]; };
+      const pIn = i => clamp((lt - itemTime(g, i)) / 0.45);
+      const itemAnim = (i, cx, cy) => { const p = pIn(i), e = eOut(p), a = g.ianim || 'slide'; ctx.globalAlpha = fade * (a === 'pop' || a === 'drop' ? Math.min(1, p * 2.5) : e);
+        if (a === 'slide') ctx.translate((1 - e) * -60, 0); else if (a === 'pop') { const k = eBack(p); ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-cx, -cy); } else if (a === 'drop') { const bo = x => { const n1 = 7.5625, d1 = 2.75; return x < 1 / d1 ? n1 * x * x : x < 2 / d1 ? n1 * (x -= 1.5 / d1) * x + 0.75 : x < 2.5 / d1 ? n1 * (x -= 2.25 / d1) * x + 0.9375 : n1 * (x -= 2.625 / d1) * x + 0.984375; }; ctx.translate(0, -(1 - bo(p)) * 120); }
+        else if (a === 'flip') { ctx.translate(cx, cy); ctx.scale(1, Math.max(0.02, e)); ctx.translate(-cx, -cy); } else if (a === 'right') ctx.translate((1 - e) * 80, 0); };
+      const bullet = (bx, by, r2, i, col, onDark) => { const bs = g.bullet || 'number';
+        if (bs === 'check') check(ctx, bx, by, r2, col, clamp((lt - itemTime(g, i) - 0.1) / 0.35));
+        else if (bs === 'number') { ctx.beginPath(); ctx.arc(bx, by, r2, 0, 7); ctx.fillStyle = col; ctx.fill(); txt(ctx, String(i + 1), bx, by + r2 * 0.42, `800 ${r2 * 1.15}px ${F}`, onDark || '#fff', 'center', false); }
+        else if (bs === 'dot') { ctx.beginPath(); ctx.arc(bx, by, r2 * 0.4, 0, 7); ctx.fillStyle = col; ctx.fill(); }
+        else if (bs === 'arrow') txt(ctx, '➜', bx, by + r2 * 0.45, `700 ${r2 * 1.4}px ${F}`, col, 'center', false);
+        else if (bs === 'star') txt(ctx, '★', bx, by + r2 * 0.45, `700 ${r2 * 1.5}px ${F}`, col, 'center', false); };
+      let oy = y0 + (L.h - L.contentH) / 2;
+      if (g.title) { if (g.align === 'center') txt(ctx, g.title, 0, oy + L.fsT * 1.3, L.fT, TCt, 'center'); else txt(ctx, g.title, x0 + 8, oy + L.fsT * 1.3, L.fT, TCt); }
+      const cr = L.fsI * 0.65, top = oy + L.head;
+      if (ls === 'grid') { const cols = L.cols, tw2 = (L.w - (cols - 1) * 24) / cols;
+        g.items.forEach((t, i) => { if (pIn(i) <= 0) return; const c2 = i % cols, r2 = Math.floor(i / cols), x = x0 + c2 * (tw2 + 24), y = top + r2 * L.rowH; ctx.save(); itemAnim(i, x + tw2 / 2, y + L.tileH / 2);
+          ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; rr(ctx, x, y, tw2, L.tileH, rad(L.tileH)); ctx.fillStyle = g.ibg2 || '#ffffff'; ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+          ctx.save(); rr(ctx, x, y, tw2, L.tileH, rad(L.tileH)); ctx.clip(); ctx.fillStyle = pal(i); ctx.fillRect(x, y, tw2, 10); ctx.restore();
+          bullet(x + 30 + cr, y + 34 + cr, cr, i, g.bcol || pal(i));
+          ctx.font = L.fI; const lines = wrap(ctx, t, tw2 - 56).slice(0, 3); lines.forEach((l, j) => txt(ctx, l, x + 28, y + 44 + cr * 2 + L.fsI * 1.05 + j * L.fsI * 1.2, L.fI, g.icol || '#111827', 'left', false)); ctx.restore(); });
+        return; }
+      if (ls === 'steps') { const lx = x0 + 30 + cr, y1 = top + 24 + cr, last = top + 24 + (n - 1) * L.rowH + cr;
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(lx, y1); ctx.lineTo(lx, last); ctx.stroke();
+        let prog = 0; for (let i = 1; i < n; i++) prog += clamp((lt - itemTime(g, i) + 0.4) / 0.4); ctx.strokeStyle = bc; ctx.beginPath(); ctx.moveTo(lx, y1); ctx.lineTo(lx, y1 + prog * L.rowH); ctx.stroke(); ctx.restore();
+        g.items.forEach((t, i) => { if (pIn(i) <= 0) return; const y = top + 24 + i * L.rowH; ctx.save(); itemAnim(i, lx, y + cr);
+          ctx.beginPath(); ctx.arc(lx, y + cr, cr + 7, 0, 7); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); bullet(lx, y + cr, cr, i, g.bcol || pal(i)); txt(ctx, t, lx + cr + 30, y + cr + L.fsI * 0.36, L.fI, g.icol || TC); ctx.restore(); });
+        return; }
+      if (ls === 'plain') { g.items.forEach((t, i) => { if (pIn(i) <= 0) return; const y = top + 24 + i * L.rowH; ctx.save(); itemAnim(i, x0 + L.w / 2, y + cr); const bs = g.bullet || 'number';
+          bullet(x0 + 8 + cr, y + cr, cr, i, bc); txt(ctx, t, bs === 'none' ? x0 + 8 : x0 + 8 + cr * 2 + 22, y + cr + L.fsI * 0.36, L.fI, g.icol || TC); ctx.restore(); }); return; }
+      // one box per point: pills / cards / ribbon / bubbles
+      const bh = L.rowH - 22;
+      g.items.forEach((t, i) => { if (pIn(i) <= 0) return; const y = top + 12 + i * L.rowH, bw2 = L.w, col = pal(i); ctx.save(); itemAnim(i, x0 + bw2 / 2, y + bh / 2); const cy = y + bh / 2; let tx = x0 + 34, tcol = g.icol || '#fff';
+        if (ls === 'pills') { ctx.shadowColor = hexA(col.startsWith('#') ? col : '#000000', 0.45); ctx.shadowBlur = 20; ctx.shadowOffsetY = 6; rr(ctx, x0, y, bw2, bh, shp === 'round' ? bh / 2 : rad(bh)); ctx.fillStyle = col; ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+          if ((g.bullet || 'number') !== 'none') { ctx.beginPath(); ctx.arc(x0 + bh / 2, cy, bh / 2 - 8, 0, 7); ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill(); bullet(x0 + bh / 2, cy, cr * 0.85, i, g.bullet === 'number' || !g.bullet ? 'rgba(0,0,0,0)' : col, col); tx = x0 + bh + 14; } }
+        else if (ls === 'cards') { ctx.shadowColor = 'rgba(0,0,0,0.28)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8; rr(ctx, x0, y, bw2, bh, rad(bh)); ctx.fillStyle = g.ibg2 || '#ffffff'; ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+          ctx.save(); rr(ctx, x0, y, bw2, bh, rad(bh)); ctx.clip(); ctx.fillStyle = col; ctx.fillRect(x0, y, 12, bh); ctx.restore(); tcol = g.icol || '#111827';
+          if ((g.bullet || 'number') !== 'none') { bullet(x0 + 40 + cr, cy, cr, i, g.bcol || col); tx = x0 + 40 + cr * 2 + 22; } }
+        else if (ls === 'ribbon') { const tip = bh * 0.45, nb = bh * 1.05; ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6;
+          ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + bw2 - tip, y); ctx.lineTo(x0 + bw2, cy); ctx.lineTo(x0 + bw2 - tip, y + bh); ctx.lineTo(x0, y + bh); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+          ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x0, y, nb, bh); txt(ctx, String(i + 1).padStart(2, '0'), x0 + nb / 2, cy + L.fsI * 0.36, `900 ${L.fsI * 1.05}px ${F}`, '#fff', 'center', false); tx = x0 + nb + 26; }
+        else if (ls === 'bubbles') { const right = g.zig !== false && i % 2 === 1, bw3 = bw2 * 0.86, bx = right ? x0 + bw2 - bw3 : x0; ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 5;
+          rr(ctx, bx, y, bw3, bh, Math.min(30, bh / 2)); ctx.fillStyle = right ? (g.ibg2 || '#ffffff') : col; ctx.fill(); ctx.beginPath(); if (right) { ctx.moveTo(bx + bw3 - 30, y + bh - 4); ctx.lineTo(bx + bw3 + 12, y + bh + 10); ctx.lineTo(bx + bw3 - 6, y + bh - 26); } else { ctx.moveTo(bx + 30, y + bh - 4); ctx.lineTo(bx - 12, y + bh + 10); ctx.lineTo(bx + 6, y + bh - 26); } ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+          tcol = right ? (g.icol2 || '#111827') : (g.icol || '#fff'); tx = bx + 30; if ((g.bullet || 'number') !== 'none') { bullet(bx + 30 + cr, cy, cr, i, right ? col : 'rgba(255,255,255,0.95)', right ? '#fff' : col); tx = bx + 30 + cr * 2 + 20; } }
+        ctx.save(); ctx.beginPath(); ctx.rect(x0, y, bw2, bh); ctx.clip(); txt(ctx, t, tx, cy + L.fsI * 0.36, L.fI, tcol, 'left', ls !== 'cards'); ctx.restore(); ctx.restore(); });
     } else if (g.kind === 'list') {
       entry(ctx, g, lt, L);
       const grow = g.grow !== false;   // the box grows taller as each point comes in
@@ -10006,7 +10056,18 @@ function renderProps() {
     if (o.kind === 'list' || o.kind === 'squares' || o.kind === 'flow') {
       const isList = o.kind !== 'squares';
       if (o.kind === 'list') { p.appendChild(F('Title (optional)', textIn(o, 'title')));
-        if (o.grow == null) o.grow = true; p.appendChild(F('', toggle('Box grows taller as each point comes in', o, 'grow')));
+        { const w = el('div', { class: 'chips' }); for (const [lab, v] of [['▢ One box', 'box'], ['💊 Pills', 'pills'], ['🗂 Cards', 'cards'], ['🎀 Ribbons', 'ribbon'], ['💬 Bubbles', 'bubbles'], ['⋮ Steps line', 'steps'], ['▦ Grid tiles', 'grid'], ['☰ No box', 'plain']]) {
+            const b2 = el('button', { class: (o.lstyle || 'box') === v ? 'on' : '' }, lab); b2.onclick = () => { o.lstyle = v; if (v !== 'box' && v !== 'plain' && !o.bullet) o.bullet = 'number'; commit(); dirty(); renderProps(); }; w.appendChild(b2); }
+          p.appendChild(F('List style', w)); }
+        const ls = o.lstyle || 'box';
+        if (ls === 'box') { if (o.grow == null) o.grow = true; p.appendChild(F('', toggle('Box grows taller as each point comes in', o, 'grow'))); }
+        if (['pills', 'cards', 'grid', 'bubbles'].includes(ls)) p.appendChild(F('Shape of each point', chipSet('lshape', [['▢ Rounded', 'round'], ['■ Square', 'square'], ['💊 Pill', 'pill']])));
+        if (ls === 'grid') p.appendChild(F('Tiles across', chipSet('gcols', [['2', 2], ['3', 3], ['4', 4]])));
+        if (ls !== 'box' && ls !== 'plain') { p.appendChild(F('', toggle('Different colour for each point', o, 'rainbow', () => renderProps())));
+          if (!o.rainbow && ['pills', 'ribbon', 'bubbles', 'cards', 'grid', 'steps'].includes(ls)) p.appendChild(F(ls === 'cards' || ls === 'grid' ? 'Stripe colour' : 'Box colour', colors(o, 'ibg')));
+          if (['cards', 'grid', 'bubbles'].includes(ls)) p.appendChild(F(ls === 'bubbles' ? 'Right bubble colour' : 'Card colour', colors(o, 'ibg2'))); }
+        if (ls === 'bubbles') p.appendChild(F('', toggle('Left and right like a chat', o, 'zig')));
+        if (ls !== 'box') p.appendChild(F('How each point comes in', chipSet('ianim', [['⟶ Slide', 'slide'], ['⟵ From right', 'right'], ['💥 Pop', 'pop'], ['⬇ Drop', 'drop'], ['🔃 Flip', 'flip'], ['🌫 Fade', 'fade']])));
         p.appendChild(F('Title colour', colors(o, 'tcol'))); p.appendChild(F('Title size', slider(o, 'h1', 0.5, 2.5, 0.05, v => Math.round(v * 100) + '%')));
         p.appendChild(F('Points colour', colors(o, 'icol'))); p.appendChild(F('Points size', slider(o, 'b1', 0.5, 2.5, 0.05, v => Math.round(v * 100) + '%')));
         { const bw2 = el('div', { class: 'chips' }); for (const [lab, v] of [['✔ Tick', 'check'], ['① Numbers', 'number'], ['• Dot', 'dot'], ['➜ Arrow', 'arrow'], ['★ Star', 'star'], ['None', 'none']]) { const b2 = el('button', { class: (o.bullet || 'check') === v ? 'on' : '' }, lab); b2.onclick = () => { o.bullet = v; commit(); dirty(); renderProps(); }; bw2.appendChild(b2); } p.appendChild(F('Bullet', bw2)); }
