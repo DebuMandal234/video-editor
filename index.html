@@ -3516,6 +3516,7 @@ opt | I agree to the Terms and Privacy Policy | on`;
     badge: ['Badge', 'Controls', 180, 56, { label: 'NEW' }],
     stepper: ['Steps (1-2-3)', 'Controls', 700, 110, { items: 'Account\nDetails\nPayment\nDone' }],
     search: ['Search bar', 'Inputs', 760, 96, { label: 'Search anything…', text2: 'video editor', items: 'video editor online\nvideo editor free\nvideo editor for youtube' }],
+    gsearch: ['Search engine bar (Google-style)', 'Inputs', 900, 100, { label: 'Search or type a web address', text2: 'whatsapp cloud api', items: 'whatsapp cloud api pricing\nwhatsapp cloud api setup\nwhatsapp cloud api vs business app\nwhatsapp cloud api bulk messages' }],
     input: ['Text box', 'Inputs', 560, 130, { label: 'Email address', text2: 'hello@example.com' }],
     password: ['Password box', 'Inputs', 560, 130, { label: 'Password', text2: 'mypassword' }],
     textarea: ['Big text box', 'Inputs', 600, 240, { label: 'Message', text2: 'Hi! I love your website and want to know more about it.' }],
@@ -3565,6 +3566,8 @@ opt | I agree to the Terms and Privacy Policy | on`;
     video: ['Video player', 'Media', 720, 405, { text2: '2:45' }],
     audio: ['Audio player', 'Media', 620, 120, { label: 'Podcast episode 12', text2: '12:30' }],
     gallery: ['Gallery', 'Media', 760, 500, { items: '6' }],
+    searchhome: ['Search engine home page', 'Sections', 1300, 700, { label: 'Search', text2: 'whatsapp cloud api', items: 'whatsapp cloud api pricing\nwhatsapp cloud api setup\nwhatsapp cloud api free' }],
+    serp: ['Search results page', 'Sections', 1300, 900, { label: 'whatsapp cloud api', text2: 'About 12,40,00,000 results (0.32 seconds)', items: 'ChatViro – WhatsApp Cloud API made simple | chatviro.com | Send bulk messages, chatbots and templates with the official WhatsApp Cloud API. No ban risk.\nWhatsApp Cloud API – Get started | developers.facebook.com | Learn how to send your first message with the Cloud API hosted by Meta.\nWhat is WhatsApp Cloud API? A complete guide | blog.example.com | Everything you need to know about pricing, setup and limits.\nWhatsApp Cloud API vs Business App | example.org | Which one should your business use? A simple comparison.' }],
     hero: ['Top section (title + button)', 'Sections', 1400, 560, { label: 'Build better videos', text2: 'The simple editor for creators.', items: 'Get started\nWatch demo' }],
     logo: ['Logo', 'Sections', 300, 90, { label: 'Brand', icon: 'sparkle' }],
     heading: ['Heading + text', 'Sections', 900, 200, { label: 'Everything you need', text2: 'Simple tools that help you make great videos fast.' }],
@@ -3743,6 +3746,51 @@ opt | I agree to the Terms and Privacy Policy | on`;
         if (items.length && lt > done) { const p = after(done, 0.3), ih = fs * 2; ctx.save(); ctx.globalAlpha *= p; card(x0, y0 + h + 12, w, ih * items.length + 16, rad);
           items.forEach((s, i) => { const yy = y0 + h + 20 + i * ih; Ic('search', x0 + h * 0.55, yy + ih / 2, fs * 0.8, T.sub, 2); Tx(s, x0 + h * 1.05, yy + ih / 2 + fs * 0.32, fs * 0.9, 500, T.text); }); ctx.restore(); }
         curAt = [x0 + w * 0.4, 0]; break; }
+      case 'gsearch': case 'searchhome': case 'serp': {
+        const dark = T.bg !== '#ffffff' && g.wtheme === 'dark', BG = dark ? '#202124' : '#ffffff', TXT = dark ? '#e8eaed' : '#202124', SUB = dark ? '#9aa0a6' : '#4d5156', LN = dark ? '#5f6368' : '#dfe1e5', LINK = dark ? '#8ab4f8' : '#1a0dab', GRN = dark ? '#bdc1c6' : '#4d5156';
+        const pill = (cx, cy, pw, ph, text, typed, focus, sugg) => {   // the rounded search box with icons
+          const px = cx - pw / 2, py = cy - ph / 2, fs = ph * 0.34, open = sugg && sugg.length && sugg.p > 0;
+          ctx.save(); ctx.shadowColor = 'rgba(32,33,36,0.28)'; ctx.shadowBlur = focus || open ? 14 : 4; ctx.shadowOffsetY = focus || open ? 3 : 1;
+          if (open) { const sh = ph + sugg.length * ph * 0.82 * sugg.p + 12 * sugg.p; R(px, py, pw, sh, ph / 2, BG); } else R(px, py, pw, ph, ph / 2, BG); ctx.restore();
+          if (!open) R(px, py, pw, ph, ph / 2, null, focus ? 'transparent' : LN, 1.5);
+          Ic('search', px + ph * 0.55, cy, fs * 1.15, SUB, 2.2);
+          Tx(typed ? typed + (focus ? caret() : '') : (focus ? caret() : text), px + ph * 1.05, cy + fs * 0.36, fs, 400, typed ? TXT : SUB);
+          // mic and camera on the right, in friendly colours
+          Ic('mic', px + pw - ph * 1.2, cy, fs * 1.15, '#4285f4', 2.2); Ic('camera', px + pw - ph * 0.55, cy, fs * 1.1, '#34a853', 2.2);
+          if (open) { ctx.save(); ctx.globalAlpha *= sugg.p; ctx.fillStyle = LN; ctx.fillRect(px + ph * 0.4, py + ph, pw - ph * 0.8, 1);
+            sugg.forEach((t, i) => { const yy = py + ph + 6 + i * ph * 0.82 + ph * 0.41; if (sugg.hi === i) { ctx.fillStyle = dark ? '#303134' : '#f1f3f4'; ctx.fillRect(px, yy - ph * 0.41, pw, ph * 0.82); }
+              Ic('search', px + ph * 0.55, yy, fs, SUB, 2); const q2 = String(sugg.q || ''), lo = t.toLowerCase().startsWith(q2.toLowerCase()) ? q2.length : 0;
+              ctx.font = `400 ${fs * TS}px ${FF}`; const w1 = ctx.measureText(t.slice(0, lo)).width; Tx(t.slice(0, lo), px + ph * 1.05, yy + fs * 0.36, fs, 400, TXT); Tx(t.slice(lo), px + ph * 1.05 + w1, yy + fs * 0.36, fs, 700, TXT); }); ctx.restore(); } };
+        const q = g.text2 || '', tq = typeText(q, act), done = act + q.length / 14 + 0.25, sugg = items.slice(0, 6);
+        if (e === 'gsearch') { const focus = lt > act - 0.3, sp = lt > done ? after(done, 0.3) : 0; const ss = Object.assign(sugg.slice(), { p: sp, q: tq, hi: lt > done + 0.9 ? 0 : -1 });
+          pill(0, y0 + h / 2, w, h, g.label || 'Search', tq, focus, ss); curAt = [x0 + w * 0.35, y0 + h / 2]; break; }
+        if (e === 'searchhome') { card(x0, y0, w, h, rad); const fsL = Math.min(w * 0.09, h * 0.16), im = imageOf(g.mediaId);
+          if (im) { const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, kk = Math.min(w * 0.4 / iw, h * 0.2 / ih); ctx.drawImage(im, -iw * kk / 2, y0 + h * 0.3 - ih * kk, iw * kk, ih * kk); }
+          else Tx(g.label || 'Search', 0, y0 + h * 0.3, fsL, 600, g.wcol || TXT, 'center');
+          const ph = Math.min(92, h * 0.12), pw = Math.min(w * 0.72, 1100), cy = y0 + h * 0.44, focus = lt > act - 0.3;
+          const bt = ['Search', 'Images'], bfs = ph * 0.24; ctx.font = `500 ${bfs * TS}px ${FF}`;
+          bt.forEach((b, i) => { const bw2 = ctx.measureText(b).width + bfs * 3, bx = (i ? 10 : -10) + (i ? 0 : -bw2), by = cy + ph * 1.1; R(bx, by, bw2, ph * 0.62, 8, dark ? '#303134' : '#f8f9fa'); Tx(b, bx + bw2 / 2, by + ph * 0.31 + bfs * 0.36, bfs, 500, TXT, 'center'); });
+          const sp = lt > done ? after(done, 0.3) : 0; pill(0, cy, pw, ph, g.label2 || 'Search or type a web address', tq, focus, Object.assign(sugg.slice(), { p: sp, q: tq, hi: lt > done + 0.9 ? 0 : -1 }));
+          Tx('Search in: English · हिन्दी · বাংলা', 0, y0 + h - 40, bfs * 0.9, 400, SUB, 'center'); curAt = [-pw * 0.2, cy]; break; }
+        // results page
+        card(x0, y0, w, h, rad); const ph = Math.min(64, h * 0.08), top = y0 + 30, fsQ = ph * 0.34;
+        Tx(g.brand || 'Search', x0 + 34, top + ph / 2 + fsQ * 0.5, fsQ * 1.5, 600, g.wcol || TXT);
+        ctx.font = `600 ${fsQ * 1.5 * TS}px ${FF}`; const bx0 = x0 + 34 + ctx.measureText(g.brand || 'Search').width + 30, pw = Math.min(w - (bx0 - x0) - 40, 760);
+        pill(bx0 + pw / 2, top + ph / 2, pw, ph, '', g.label || 'whatsapp cloud api', false, null);
+        const tabs = ['All', 'Images', 'Videos', 'News', 'Shopping'], ty = top + ph + 34; let tx = bx0 + 10; ctx.font = `500 ${fsQ * 0.95 * TS}px ${FF}`;
+        tabs.forEach((t, i) => { Tx(t, tx, ty, fsQ * 0.95, i ? 400 : 600, i ? SUB : LINK); if (!i) { ctx.fillStyle = LINK; ctx.fillRect(tx, ty + 10, ctx.measureText(t).width, 3); } tx += ctx.measureText(t).width + 34; });
+        ctx.fillStyle = LN; ctx.fillRect(x0, ty + 14, w, 1);
+        Tx(g.text2 || '', bx0 + 10, ty + 48, fsQ * 0.85, 400, SUB);
+        const rows = items.map(l => { const [a2, b2, c2] = l.split('|').map(z => (z || '').trim()); return { t: a2, u: b2 || 'example.com', d: c2 || '' }; });
+        const rh = Math.min(170, (y0 + h - (ty + 70)) / Math.max(1, rows.length)), mw = Math.min(w - (bx0 - x0) - 40, 900), hit = g.cur ? Math.max(0, Math.min(rows.length - 1, (g.pick || 1) - 1)) : -1;
+        rows.forEach((r2, i) => { const p = after(act + 0.2 + i * 0.15, 0.4); if (p <= 0) return; const yy = ty + 80 + i * rh; ctx.save(); ctx.globalAlpha *= p; ctx.translate(0, (1 - p) * 20);
+          const fr = fsQ * 0.95; ctx.beginPath(); ctx.arc(bx0 + 10 + fr * 0.75, yy + fr * 0.4, fr * 0.75, 0, 7); ctx.fillStyle = ['#e8f0fe', '#e6f4ea', '#fce8e6', '#fef7e0'][i % 4]; ctx.fill(); Tx((r2.u[0] || 'w').toUpperCase(), bx0 + 10 + fr * 0.75, yy + fr * 0.4 + fr * 0.32, fr * 0.85, 700, ['#1a73e8', '#188038', '#d93025', '#e37400'][i % 4], 'center');
+          Tx(r2.u.split('/')[0], bx0 + 10 + fr * 1.9, yy + fr * 0.15, fr * 0.85, 500, TXT); Tx('https://' + r2.u, bx0 + 10 + fr * 1.9, yy + fr * 1.15, fr * 0.75, 400, GRN);
+          const hov = i === hit && lt > act + 0.2 + rows.length * 0.15 + 0.8; Tx(r2.t, bx0 + 10, yy + fr * 2.9, fr * 1.3, 400, LINK);
+          if (hov) { ctx.font = `400 ${fr * 1.3 * TS}px ${FF}`; ctx.fillStyle = LINK; ctx.fillRect(bx0 + 10, yy + fr * 3.1, ctx.measureText(r2.t).width, 2); }
+          ctx.font = `400 ${fr * 0.95 * TS}px ${FF}`; wrap(ctx, r2.d, mw).slice(0, 2).forEach((l, j) => Tx(l, bx0 + 10, yy + fr * 4.4 + j * fr * 1.35, fr * 0.95, 400, SUB));
+          ctx.restore(); if (i === hit) curAt = [bx0 + 10 + Math.min(260, mw * 0.3), yy + fr * 2.6]; });
+        if (!curAt) curAt = [bx0 + pw * 0.4, top + ph / 2]; break; }
       case 'input': case 'password': case 'textarea': { const fs = Math.min(30, h * (e === 'textarea' ? 0.13 : 0.24)), lab = fs * 1.6, bx = y0 + lab, bh2 = h - lab, focus = lt > act - 0.2;
         Tx(g.label || '', x0, y0 + fs, fs * 0.9, 600, T.text); R(x0, bx, w, bh2, rad, T.bg, focus ? Ah : T.line, focus ? 3 : 1.5);
         let s = typeText(g.text2, act); if (e === 'password') s = '•'.repeat(s.length);
@@ -8963,10 +9011,11 @@ function addInside(dev, el2) {
   proj.gfx.push(g); setParent(g, dev.id); select('gfx', g.id);
 }
 function webPicker(o, onPick) {
-  const box = el('div', {}), cats = el('div', { class: 'chips' }), grid = el('div', { class: 'webgrid' }); let cat = (o && GFX.WEB_ELS[o.el] && GFX.WEB_ELS[o.el][1]) || ui.webCat || 'Buttons';
-  const fill = () => { grid.innerHTML = ''; for (const [k, d] of Object.entries(GFX.WEB_ELS)) { if (d[1] !== cat) continue; const b2 = el('button', { class: o && o.el === k ? 'on' : '' }, d[0]); b2.onclick = () => onPick(k); grid.appendChild(b2); } };
+  const box = el('div', {}), cats = el('div', { class: 'chips' }), grid = el('div', { class: 'webgrid' }); let cat = (o && GFX.WEB_ELS[o.el] && GFX.WEB_ELS[o.el][1]) || ui.webCat || 'Buttons', q = '';
+  const find = el('input', { class: 'inp', placeholder: '🔍 Find an element — search, button, menu, card…', style: 'margin-bottom:8px' }); find.oninput = () => { q = find.value.trim().toLowerCase(); cats.style.display = q ? 'none' : ''; fill(); };
+  const fill = () => { grid.innerHTML = ''; for (const [k, d] of Object.entries(GFX.WEB_ELS)) { if (q ? !(d[0] + ' ' + d[1] + ' ' + k + (k.includes('search') || k === 'serp' ? ' google browser web' : '')).toLowerCase().includes(q) : d[1] !== cat) continue; const b2 = el('button', { class: o && o.el === k ? 'on' : '' }, d[0]); b2.onclick = () => onPick(k); grid.appendChild(b2); } };
   for (const c of GFX.WEB_GROUPS) { const b2 = el('button', { class: c === cat ? 'on' : '' }, c === 'Skeleton' ? '▭ Skeletons' : c); b2.onclick = () => { cat = ui.webCat = c; cats.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b2)); fill(); }; cats.appendChild(b2); }
-  fill(); box.append(cats, grid); return box;
+  fill(); box.append(find, cats, grid); return box;
 }
 // drag a chat step card by its ⋮⋮ grip to put it somewhere else in the conversation
 function startStepDrag(ev, box, from, o, fit) {
@@ -9868,9 +9917,13 @@ function renderProps() {
     if (o.kind === 'web') {
       p.appendChild(F('Element', webPicker(o, k => { const d = GFX.WEB_ELS[k]; o.el = k; o.bw = d[2]; o.bh = d[3]; o.label = ''; o.text2 = ''; o.items = ''; Object.assign(o, JSON.parse(JSON.stringify(d[4]))); commit(); dirty(); renderProps(); }), 'Pick any element. Drag the white dots on the video to change its size.'));
       const E = o.el || 'btn', d = GFX.WEB_ELS[E] || [], df = d[4] || {};
-      if ('label' in df) p.appendChild(F(E.startsWith('btn') || E === 'badge' ? 'Text on it' : 'Main text', textIn(o, 'label')));
-      if ('text2' in df) p.appendChild(F({ search: 'Text that gets typed', input: 'Text that gets typed', password: 'Password that gets typed', textarea: 'Text that gets typed', login: 'Email that gets typed', navbar: 'Button on the right', alert: 'Type (success / error / warning / info)', progress: 'Goes up to (%)', notif: 'Number', rating: 'Stars (1-5)', stat: 'Number', btnload: 'Text when done' }[E] || 'Second text', textIn(o, 'text2', E === 'textarea' || E === 'testimonial')));
-      if ('items' in df) p.appendChild(F(/^(sk|gallery|pagination)/.test(E) ? 'How many' : E === 'tabbar' ? 'Icons (names, one per line)' : 'Items (one per line)', textIn(o, 'items', !/^(sk|gallery|pagination)/.test(E))));
+      if ('label' in df && E !== 'searchhome') p.appendChild(F(E.startsWith('btn') || E === 'badge' ? 'Text on it' : E === 'serp' ? 'Searched words (in the box)' : E === 'gsearch' ? 'Grey text before typing' : 'Main text', textIn(o, 'label')));
+      if ('text2' in df) p.appendChild(F({ search: 'Text that gets typed', gsearch: 'Text that gets typed', searchhome: 'Text that gets typed', serp: 'Line under the tabs', input: 'Text that gets typed', password: 'Password that gets typed', textarea: 'Text that gets typed', login: 'Email that gets typed', navbar: 'Button on the right', alert: 'Type (success / error / warning / info)', progress: 'Goes up to (%)', notif: 'Number', rating: 'Stars (1-5)', stat: 'Number', btnload: 'Text when done' }[E] || 'Second text', textIn(o, 'text2', E === 'textarea' || E === 'testimonial')));
+      if (E === 'searchhome' || E === 'serp') { p.appendChild(F(E === 'serp' ? 'Name at the top left' : 'Big name above the box (or pick a logo picture below)', textIn(o, E === 'serp' ? 'brand' : 'label')));
+        if (E === 'searchhome') { const r = el('div', { class: 'row' }); r.append(imgSelect(o.mediaId, v => { o.mediaId = v; commit(); dirty(); }, '— use the name —'), el('button', { class: 'btn', onclick: () => pickImages(l => { o.mediaId = l[0].id; commit(); dirty(); renderProps(); }) }, ICON.plus + ' Logo')); p.appendChild(F('Logo picture', r)); }
+        p.appendChild(F('Name colour', colors(o, 'wcol'))); }
+      if (E === 'serp') { p.appendChild(F('', toggle('Mouse pointer goes to a result', o, 'cur', () => renderProps()))); if (o.cur) p.appendChild(F('Which result (1, 2, 3…)', numIn(o, 'pick', 1, 20, 1))); }
+      if ('items' in df) p.appendChild(F(/^(sk|gallery|pagination)/.test(E) ? 'How many' : E === 'tabbar' ? 'Icons (names, one per line)' : E === 'serp' ? 'Results — one per line: Title | web address | short text' : E === 'gsearch' || E === 'searchhome' ? 'Suggestions that drop down (one per line)' : 'Items (one per line)', textIn(o, 'items', !/^(sk|gallery|pagination)/.test(E))));
       if ('icon' in df) { const ic = el('div', { class: 'icongrid', style: 'max-height:150px' }); for (const n of ['plus', 'star', 'heart', 'bolt', 'sparkle', 'search', 'bell', 'play', 'share', 'download', 'check', 'settings', 'cart', 'chat', 'user', 'home', 'rocket', 'bulb', 'trophy', 'shield', 'globe', 'camera', 'mic', 'music']) { const b2 = el('button', { class: o.icon === n ? 'on' : '', title: n }); b2.innerHTML = iconSvg(n); b2.onclick = () => { o.icon = n; commit(); dirty(); renderProps(); }; ic.appendChild(b2); } p.appendChild(F('Icon', ic)); }
       if (['card', 'product', 'profile', 'image', 'video', 'gallery', 'hero'].includes(E)) { const r = el('div', { class: 'row' }); r.append(imgSelect(o.mediaId, v => { o.mediaId = v; commit(); dirty(); }, '— colour box —'), el('button', { class: 'btn', onclick: () => pickImages(l => { o.mediaId = l[0].id; commit(); dirty(); renderProps(); }) }, ICON.plus + ' Picture')); p.appendChild(F('Picture', r)); }
       p.appendChild(F('Look', chipSet('wtheme', [['☀ Light', 'light'], ['🌙 Dark', 'dark'], ['Glass', 'glass']])));
