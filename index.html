@@ -7896,7 +7896,7 @@ function drawTimeline() {
       const kk = C.key === 'layer' ? itemType(o) : C.key, ty = C.key === 'layer' ? kk : C.type;
       const isSel = sel && sel.type === ty && sel.id === o.id, m = o.mediaId ? mediaById(o.mediaId) : null;
       c.save(); rrect(c, x, y, w, h, 7);
-      if (kk === 'gfx' && o.kind === 'note') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#facc15'); gr.addColorStop(1, '#eab308'); c.fillStyle = gr; }
+      if (kk === 'gfx' && o.kind === 'note') { c.fillStyle = o.nbg || '#facc15'; }
       else if (kk === 'gfx') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#6d4cf0'); gr.addColorStop(1, '#4f46e5'); c.fillStyle = gr; }
       else if (kk === 'canvas') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, o.color || '#0f172a'); gr.addColorStop(1, o.cstyle !== 'solid' ? (o.color2 || o.color || '#0f172a') : (o.color || '#0f172a')); c.fillStyle = gr; }
       else c.fillStyle = { zoom: '#6b1d3a', pip: '#0c3a52', voice: '#4a1d3b', sound: '#b7791f', music: '#134e4a' }[kk];
@@ -7907,7 +7907,7 @@ function drawTimeline() {
       c.fillStyle = '#fff'; c.font = '600 11.5px Segoe UI, system-ui'; c.textBaseline = 'middle';
       let label = '';
       if ((kk === 'gfx' || kk === 'pip') && o.id) label = o.parent ? ((leaderOf(o) || {}).locked ? '🔒 ' : '🔗 ') : childrenOf(o.id).length ? (o.locked ? '🔒👑 ' : '👑 ') : '';
-      if (kk === 'gfx' && o.kind === 'note') label = '📝 ' + ((o.text || '').replace(/\s+/g, ' ').trim() || 'Script — click and type');
+      if (kk === 'gfx' && o.kind === 'note') { label = '📝 ' + ((o.text || '').replace(/\s+/g, ' ').trim() || 'Script — click and type'); c.fillStyle = o.ntx || '#1c1400'; c.font = '700 13px Segoe UI, system-ui'; }
       else if ((kk === 'gfx' || kk === 'pip') && o.name) { label += o.name; } else
       if (kk === 'gfx') label += o.kind === 'image' ? '🖼 ' + ((m || {}).name || 'Picture') : o.kind === 'web' || o.kind === 'device' ? objName(o) : GFX.TYPES[o.kind].name + (o.title || o.text || o.label || o.name ? ': ' + String(o.title || o.text || o.label || o.name).split('\n')[0] : '');
       else if (C.key === 'zoom') label = `🔍 Zoom ${(+o.scale).toFixed(1)}×${o.auto ? '  ·  auto' : ''}`;
@@ -8719,6 +8719,14 @@ function notePanel(p, head, o) {
     el('button', { class: 'btn', onclick: () => { seek(o.start); startPlay(); } }, '▶ Play this part'),
     el('button', { class: 'btn', onclick: () => { const g = addNote('', o.start + o.dur); commit(); select('gfx', g.id); renderProps(); } }, '➕ Next note after this'));
   p.appendChild(r);
+  p.appendChild(el('div', { class: 'h', style: 'margin-top:18px' }, 'Colours on the timeline'));
+  const NB = [['#facc15', '#1c1400'], ['#ffffff', '#111827'], ['#111827', '#ffffff'], ['#22c55e', '#052e16'], ['#38bdf8', '#082f49'], ['#f472b6', '#3b0a24'], ['#fb923c', '#2a1003'], ['#a78bfa', '#1e1048']];
+  { const w = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }); for (const [bg, tx] of NB) { const b = el('button', { class: 'btn', title: 'Back and text colour', style: `background:${bg};color:${tx};border:2px solid ${(o.nbg || '#facc15') === bg ? '#fff' : 'transparent'};font-weight:700;min-width:44px` }, 'Aa'); b.onclick = () => { o.nbg = bg; o.ntx = tx; commit(); ui.dirtyTl = true; renderProps(); }; w.appendChild(b); }
+    p.appendChild(F('Ready-made', w)); }
+  { const r = el('div', { class: 'row', style: 'gap:10px;align-items:center' }); const cb = el('input', { type: 'color' }), ct = el('input', { type: 'color' }); cb.value = o.nbg || '#facc15'; ct.value = o.ntx || '#1c1400';
+    cb.oninput = () => { o.nbg = cb.value; ui.dirtyTl = true; }; ct.oninput = () => { o.ntx = ct.value; ui.dirtyTl = true; }; cb.onchange = ct.onchange = () => commit();
+    r.append(el('span', { class: 'hint' }, 'Back'), cb, el('span', { class: 'hint' }, 'Text'), ct); p.appendChild(F('Your own colours', r)); }
+  p.appendChild(el('button', { class: 'btn', onclick: () => { for (const g of notesSorted()) { g.nbg = o.nbg; g.ntx = o.ntx; } commit(); ui.dirtyTl = true; toast('All script notes now use these colours'); } }, '🎨 Use these colours for all notes'));
   p.appendChild(el('div', { class: 'h', style: 'margin-top:18px' }, 'Showing it while you edit'));
   p.appendChild(F('', (() => { const b = el('button', { class: 'btn' + (PROMPT.on ? ' pri' : '') }, PROMPT.on ? '👁 Shown over the preview' : '🙈 Hidden'); b.onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); renderProps(); }; return b; })()));
   { const w = el('div', { class: 'seg' }); for (const [lab, v] of [['Bottom', 'bottom'], ['Top', 'top']]) { const b = el('button', { class: PROMPT.pos === v ? 'on' : '' }, lab); b.onclick = () => { PROMPT.pos = v; savePrompt(); updatePrompter(); renderProps(); }; w.appendChild(b); } p.appendChild(F('Where on the preview', w)); }
