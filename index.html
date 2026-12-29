@@ -89,7 +89,9 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .tleft{position:absolute;left:18px;display:flex;gap:8px}.tright{position:absolute;right:18px;display:flex;gap:8px}
 /* timeline */
 #tlp{grid-area:tl;border-top:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
-#tlbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
+#tlbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+#tlbar>*{flex-shrink:0}
+#tlbar #tlhint{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tlbar .sep{width:1px;height:22px;background:var(--line2);margin:0 4px}
 #zoom{width:120px;accent-color:var(--acc)}
 #tlwrap{position:relative;height:270px}
@@ -298,10 +300,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <button class="btn" id="azoomB" title="Find where you type or click and zoom in automatically"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/></svg>Auto-zoom</button>
       <button class="btn" id="canvasB" title="A coloured background — change colours over time"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 16l5-4 4 3 4-5 5 6"/></svg>Canvas</button>
       <button class="btn" id="markB" title="Put a mark at the white line (key M). Click a mark to jump to it, drag it to move it, double-click it to remove it">📍 Mark</button>
-      <button class="btn" id="followB" title="While playing: keep the white line in the middle and slide the timeline (so you see what is coming), or let the line move across">◉ Line in middle</button>
+      <button class="btn" id="followB" title="While playing: keep the white line in the middle and slide the timeline (so you see what is coming), or let the line move across">◉ Middle</button>
       <button class="btn" id="noteB" title="Write your script for this part (key N). Only you see it — it is never in the exported video">📝 Script</button>
       <button class="btn" id="gapB" title="Push everything after the white line to the right and leave empty space (key G)">⇥ Insert space</button>
-      <button class="btn" id="markSelB" title="Select the part between the two marks around the white line, then press Delete">⇤⇥ Select between marks</button>
+      <button class="btn" id="markSelB" title="Select the part between the two marks around the white line, then press Delete">⇤⇥ Between marks</button>
       <button class="btn" id="splitScrB" title="Show 2 or 3 videos at once"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>Split screen</button>
       <span class="hint" id="tlhint">Drag the ruler to select a part · drag blocks up/down to put them on another track</span>
       <div id="rangeBar" style="display:none;align-items:center;gap:6px;margin-left:10px">
@@ -318,6 +320,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <input type="range" id="zoom" min="0" max="100" value="40" title="Zoom the timeline (Ctrl + mouse wheel)">
       <svg class="i" viewBox="0 0 24 24" style="color:var(--mut)"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></svg>
       <button class="btn ghost" id="fitB" title="Show the whole video">Fit</button>
+      <span class="hint" style="margin-left:6px" title="Track height — make the tracks thinner to see more of them (Alt + mouse wheel)">↕</span><input type="range" id="tlRowH" min="45" max="150" step="5" value="100" style="width:70px" title="Track height — make the tracks thinner to see more of them (Alt + mouse wheel)">
       <button class="btn ghost icon" id="tlLeft" title="Scroll left (hold)">◀</button><button class="btn ghost icon" id="tlRight" title="Scroll right (hold)">▶</button>
       <span class="hint" style="margin-left:2px">Speed</span><input type="range" id="tlSpd" min="1" max="7" step="1" value="3" style="width:70px" title="How fast the timeline scrolls sideways (mouse wheel over the time ruler, Shift + wheel, or the ◀ ▶ buttons)">
     </div>
@@ -7788,7 +7791,7 @@ function playTick() {
 }
 
 const TLFOLLOW = (() => { try { return { centre: true, ...JSON.parse(localStorage.getItem('se_tlfollow') || '{}') }; } catch (e) { return { centre: true }; } })();
-function setFollow(v) { TLFOLLOW.centre = v; try { localStorage.setItem('se_tlfollow', JSON.stringify(TLFOLLOW)); } catch (e) {} const b = document.getElementById('followB'); if (b) { b.classList.toggle('on', v); b.textContent = v ? '◉ Line in middle' : '▷ Line moves'; } }
+function setFollow(v) { TLFOLLOW.centre = v; try { localStorage.setItem('se_tlfollow', JSON.stringify(TLFOLLOW)); } catch (e) {} const b = document.getElementById('followB'); if (b) { b.classList.toggle('on', v); b.textContent = v ? '◉ Middle' : '▷ Moves'; } }
 /* ---------------- timeline ---------------- */
 const tl = $('#tl'), tctx = tl.getContext('2d');
 const LBL = 96, RUL = 28;
@@ -7803,6 +7806,8 @@ function setZoom(z, anchorX) {
 }
 function fitZoom() { const d = totalDur() || 10, w = tl.clientWidth - LBL - 40; ui.scroll = 0; setZoom(Math.max(3, w / d), LBL); }
 /* tracks: every kind of item can sit on as many tracks (lanes) as you like */
+const TLROW = (() => { try { return { k: 1, ...JSON.parse(localStorage.getItem('se_tlrow') || '{}') }; } catch (e) { return { k: 1 }; } })();
+function setRowH(k) { TLROW.k = clamp(k, 0.45, 1.5); try { localStorage.setItem('se_tlrow', JSON.stringify(TLROW)); } catch (e) {} const s2 = document.getElementById('tlRowH'); if (s2) s2.value = Math.round(TLROW.k * 100); computeRows(); ui.dirtyTl = true; }
 const CATS = [
   { key: 'zoom', type: 'zoom', name: 'Zoom', col: '#fda4af', lh: 30, list: () => proj.zooms },
   { key: 'layer', type: 'layer', name: 'Layer', col: '#c4b5fd', lh: 38, list: () => [...proj.pip, ...proj.gfx], top: true },
@@ -7828,11 +7833,12 @@ function ensureLanes() {
 const byLaneDesc = arr => [...arr].sort((a, b) => (b.lane || 0) - (a.lane || 0));   // lower track rows are drawn first, the top row ends up on top
 function computeRows() {
   migrateLayers(); ensureLanes(); layoutClips();
+  const k = TLROW.k, gap = Math.max(3, Math.round(8 * k));
   let y = RUL + 8; const cats = []; let v = null;
-  const place = C => { const list = C.list().filter(o => !(drag && drag.moved && drag.o === o)), used = list.length ? Math.max(...list.map(o => o.lane || 0)) + 1 : 1;
-    const n = Math.max(1, used + (C.key === 'layer' ? 1 : (drag && drag.cat === C.key ? 1 : 0))); cats.push({ ...C, y, n, h: n * C.lh }); y += n * C.lh + 8; };
+  const place = C => { const list = C.list().filter(o => !(drag && drag.moved && drag.o === o)), used = list.length ? Math.max(...list.map(o => o.lane || 0)) + 1 : 1, lh = Math.max(16, Math.round(C.lh * k));
+    const n = Math.max(1, used + (C.key === 'layer' ? 1 : (drag && drag.cat === C.key ? 1 : 0))); cats.push({ ...C, lh, y, n, h: n * lh }); y += n * lh + gap; };
   for (const C of CATS) if (C.key === 'zoom' || C.top) place(C);           // things drawn over the video sit above it
-  v = { y, h: 84 }; y += 84 + 4;
+  const vh = Math.max(30, Math.round(84 * k)); v = { y, h: vh }; y += vh + 4;
   for (const C of CATS) if (!(C.key === 'zoom' || C.top)) place(C);
   rows = { v, cats, H: y + 6 };
 }
@@ -8135,6 +8141,7 @@ tl.addEventListener('dblclick', e => { const r = tl.getBoundingClientRect(); con
 tl.addEventListener('wheel', e => {
   e.preventDefault(); const r = tl.getBoundingClientRect();
   if (e.ctrlKey || e.metaKey) setZoom(ui.zoom * Math.pow(1.0018, -e.deltaY), e.clientX - r.left);
+  else if (e.altKey) { setRowH(TLROW.k * Math.pow(1.0012, -(e.deltaY || e.deltaX))); ui.vs = clamp(ui.vs || 0, 0, maxVs()); }
   else if (!e.shiftKey && !(e.clientY - r.top < 30) && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && maxVs() > 0) { ui.vs = clamp((ui.vs || 0) + e.deltaY, 0, maxVs()); ui.dirtyTl = true; }
   else { ui.scroll = clamp(ui.scroll + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * tlSpeed(), 0, maxScroll()); ui.dirtyTl = true; }
 }, { passive: false });
@@ -10828,7 +10835,7 @@ async function changePasteFolder() { try { const dir = await showDirectoryPicker
 $('#importBig').onclick = pickFiles;
 $('#fileIn').onchange = e => { importFiles([...e.target.files].map(f => ({ file: f }))); e.target.value = ''; };
 $('#playbtn').onclick = togglePlay;
-$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#gapB').onclick = gapDialog; $('#noteB').onclick = () => addNote(); $('#followB').onclick = () => setFollow(!TLFOLLOW.centre); setFollow(TLFOLLOW.centre); $('#promptB').onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); };
+$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#tlRowH').value = Math.round(TLROW.k * 100); $('#tlRowH').oninput = e => setRowH(+e.target.value / 100); $('#gapB').onclick = gapDialog; $('#noteB').onclick = () => addNote(); $('#followB').onclick = () => setFollow(!TLFOLLOW.centre); setFollow(TLFOLLOW.centre); $('#promptB').onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); };
 $('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? rangeDelete() : deleteSel(); $('#silB').onclick = pausesDialog;
 $('#undoB').onclick = undo; $('#redoB').onclick = redo; $('#exportB').onclick = exportDialog;
 $('#zoomB').onclick = addZoom; $('#azoomB').onclick = autoZoomDialog; $('#splitScrB').onclick = splitDialog;
