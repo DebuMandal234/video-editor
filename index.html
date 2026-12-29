@@ -65,6 +65,13 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 /* viewer */
 #view{grid-area:view;display:flex;flex-direction:column;min-width:0;min-height:0;background:radial-gradient(1200px 500px at 50% 0%,#151826 0%,var(--bg) 60%)}
 #stage{flex:1;min-height:0;display:grid;place-items:center;padding:18px 18px 8px;position:relative}
+#prompt{position:absolute;left:0;right:0;bottom:0;padding:14px 22px 16px;background:linear-gradient(transparent,#000c 28%,#000e);color:#fff;pointer-events:none;display:none;text-align:center;z-index:3}
+#prompt.top{top:0;bottom:auto;background:linear-gradient(#000e,#000c 72%,transparent)}
+#prompt .pt{font:600 var(--psz,24px)/1.35 'Segoe UI',system-ui,sans-serif;text-shadow:0 2px 6px #000;white-space:pre-wrap;max-height:9.5em;overflow:hidden}
+#prompt .pn{font:500 13px 'Segoe UI',system-ui;color:#facc15;margin-top:6px;opacity:.9}
+#prompt i{position:absolute;left:0;bottom:0;height:3px;background:#facc15;width:0}
+#prompt.top i{top:0;bottom:auto}
+#promptB.on{background:#facc1533;border-color:#facc15;color:#facc15}
 #pvwrap{position:relative;box-shadow:0 30px 80px #000a,0 0 0 1px #ffffff10;border-radius:10px;overflow:hidden;background:#000}
 #pv{display:block;width:100%;height:100%}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px}
@@ -249,7 +256,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   <main id="view">
     <div id="stage">
       <div id="resume"><span>Continue your last project?</span><button class="btn pri" id="resumeB">Continue</button><button class="btn ghost" id="resumeX">No</button></div>
-      <div id="pvwrap"><canvas id="pv" width="1280" height="720"></canvas>
+      <div id="pvwrap"><canvas id="pv" width="1280" height="720"></canvas><div id="prompt"><div class="pt"></div><div class="pn"></div><i></i></div>
         <div id="empty"><div>
           <div class="big">Let's make a great video</div>
           <div class="hint">Your recordings stay on your computer — nothing is uploaded.</div>
@@ -265,7 +272,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div id="transport">
       <div class="tleft">
         <button class="btn" id="splitB" title="Cut the clip in two at the white line (S)"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>Split</button>
-        <button class="btn danger" id="delB" title="Delete what is selected (Delete key)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete</button>
+        <button class="btn danger" id="delB" title="Delete what is selected (Delete key)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete</button><button class="btn ghost icon" id="promptB" title="Show or hide your script over the preview (only you see it)">📝</button>
       </div>
       <button class="btn ghost icon" id="prevB" title="Go to start (Home)"><svg class="i" viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
       <button class="btn ghost icon" id="backB" title="Back 1 frame (←) · hold Shift for 1 second"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
@@ -290,6 +297,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <button class="btn" id="azoomB" title="Find where you type or click and zoom in automatically"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/></svg>Auto-zoom</button>
       <button class="btn" id="canvasB" title="A coloured background — change colours over time"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 16l5-4 4 3 4-5 5 6"/></svg>Canvas</button>
       <button class="btn" id="markB" title="Put a mark at the white line (key M). Click a mark to jump to it, drag it to move it, double-click it to remove it">📍 Mark</button>
+      <button class="btn" id="noteB" title="Write your script for this part (key N). Only you see it — it is never in the exported video">📝 Script</button>
       <button class="btn" id="gapB" title="Push everything after the white line to the right and leave empty space (key G)">⇥ Insert space</button>
       <button class="btn" id="markSelB" title="Select the part between the two marks around the white line, then press Delete">⇤⇥ Select between marks</button>
       <button class="btn" id="splitScrB" title="Show 2 or 3 videos at once"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>Split screen</button>
@@ -1656,7 +1664,7 @@ opt | I agree to the Terms and Privacy Policy | on`;
   /* ---- layouts: size in reference pixels ---- */
   const mctx = (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(4, 4) : document.createElement('canvas')).getContext('2d');
   function layout(g) {
-    norm(g); const c = mctx, F = fam(g.font);
+    norm(g); const c = mctx, F = fam(g.font); if (g.kind === 'note') return { w: 0, h: 0 };
     if (UI_KINDS.includes(g.kind)) return layoutUI(g, c, F);
     if (DATA_KINDS.includes(g.kind)) return layoutData(g, c, F);
     if (STORY_KINDS.includes(g.kind)) return layoutStory(g, c, F);
@@ -3067,6 +3075,7 @@ opt | I agree to the Terms and Privacy Policy | on`;
       def: { burst: 'center', count: 160 }, slots: { main: ['Burst sound', 'shimmer'] } },
     shake: { name: 'Screen shake + flash', desc: 'The video shakes with a white flash', dur: 0.8, anim: 'fade',
       def: { strength: 1, flash: true }, slots: { main: ['Hit sound', 'boom'] } },
+    note: { name: '📝 Script note', desc: 'Your script for this part — shown only to you while editing, never in the exported video', dur: 6, anim: 'none', hidden: true, def: { text: '', sound: false }, slots: {} },
     wipe: { name: 'Transition (full-screen wipe)', desc: 'Colourful wipe across the screen — slides, circles, dots, waves, glitch… put it where one part changes to the next', dur: 1.2, anim: 'fade',
       def: { wstyle: 'slide', pal: 'brand', wdir: 'right', text: '' }, slots: { main: ['Transition sound', 'whoosh'] } },
     timecard: { name: '“Later…” title card', desc: '“Meanwhile…” or “3 hours later” full-screen card', dur: 2.5, anim: 'fade',
@@ -5319,7 +5328,7 @@ opt | I agree to the Terms and Privacy Policy | on`;
   function slot(g, name, def) { const v = g.snd && g.snd[name]; if (v == null || v === 'default') return def; return v === 'none' ? null : v; }
   function sounds(g) { const b = soundsBase(g); return g.exit ? [...b.filter(e => !(g.kind === 'popout' && e.t >= g.dur - (g.tout ?? 0.5) - 0.01)), ...exitSounds(g)] : b; }
   function soundsBase(g) {
-    norm(g); if (!g.sound) return [];
+    norm(g); if (!g.sound || g.kind === 'note') return [];
     const v = g.vol ?? 0.8, out = [], add = (t, id, vol = 1, dur) => { if (id && id !== 'none' && t < g.dur) out.push({ t, id, vol: v * vol, dur: id === 'rise' || id === 'scribble' ? dur : undefined }); };
     if (g.kind === 'card') add(0, slot(g, 'main', 'whoosh'), 0.8);
     else if (g.kind === 'squares') g.items.forEach((_, i) => add(itemTime(g, i), slot(g, 'item', 'pop'), 0.9));
@@ -5968,6 +5977,7 @@ opt | I agree to the Terms and Privacy Policy | on`;
     ctx.restore();
   }
   function draw(ctx, g, lt, env) {
+    if (g.kind === 'note') return;      // script notes are for you only — never drawn in the video
     const ed = exitDur(g);
     if (!ed || lt < g.dur - ed || lt > g.dur) return drawTilted(ctx, g, lt, env);
     const W = env.W, H = env.H, tF = Math.max(0, g.dur - ed - 0.001);
@@ -7633,10 +7643,10 @@ function handles(g, W, H) {
   return { b, hs: [[x0, y0, -1, -1], [xm, y0, 0, -1], [x1, y0, 1, -1], [x1, ym, 1, 0], [x1, y1, 1, 1], [xm, y1, 0, 1], [x0, y1, -1, 1], [x0, ym, -1, 0]].map(([x, y, hx, hy]) => ({ x, y, hx, hy })) };
 }
 function drawPreview() {
-  const W = pv.width, H = pv.height;
+  const W = pv.width, H = pv.height; updatePrompter();
   compose(pctx, W, H, ui.t);
   const s = ui.sel && ui.sel.type === 'gfx' ? selected() : null;
-  if (s && ui.t >= s.start && ui.t <= s.start + s.dur && !ui.playing) {
+  if (s && s.kind !== 'note' && ui.t >= s.start && ui.t <= s.start + s.dur && !ui.playing) {
     const { b, hs } = handles(s, W, H); pctx.save(); pctx.setLineDash([8, 6]); pctx.strokeStyle = '#ffffffcc'; pctx.lineWidth = 1.5;
     pctx.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12); pctx.setLineDash([]);
     pctx.fillStyle = '#fff'; pctx.strokeStyle = '#7c5cff'; pctx.lineWidth = 3;
@@ -7880,7 +7890,8 @@ function drawTimeline() {
       const kk = C.key === 'layer' ? itemType(o) : C.key, ty = C.key === 'layer' ? kk : C.type;
       const isSel = sel && sel.type === ty && sel.id === o.id, m = o.mediaId ? mediaById(o.mediaId) : null;
       c.save(); rrect(c, x, y, w, h, 7);
-      if (kk === 'gfx') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#6d4cf0'); gr.addColorStop(1, '#4f46e5'); c.fillStyle = gr; }
+      if (kk === 'gfx' && o.kind === 'note') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#facc15'); gr.addColorStop(1, '#eab308'); c.fillStyle = gr; }
+      else if (kk === 'gfx') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#6d4cf0'); gr.addColorStop(1, '#4f46e5'); c.fillStyle = gr; }
       else if (kk === 'canvas') { const gr = c.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, o.color || '#0f172a'); gr.addColorStop(1, o.cstyle !== 'solid' ? (o.color2 || o.color || '#0f172a') : (o.color || '#0f172a')); c.fillStyle = gr; }
       else c.fillStyle = { zoom: '#6b1d3a', pip: '#0c3a52', voice: '#4a1d3b', sound: '#b7791f', music: '#134e4a' }[kk];
       c.fill(); c.clip();
@@ -7890,7 +7901,8 @@ function drawTimeline() {
       c.fillStyle = '#fff'; c.font = '600 11.5px Segoe UI, system-ui'; c.textBaseline = 'middle';
       let label = '';
       if ((kk === 'gfx' || kk === 'pip') && o.id) label = o.parent ? ((leaderOf(o) || {}).locked ? '🔒 ' : '🔗 ') : childrenOf(o.id).length ? (o.locked ? '🔒👑 ' : '👑 ') : '';
-      if ((kk === 'gfx' || kk === 'pip') && o.name) { label += o.name; } else
+      if (kk === 'gfx' && o.kind === 'note') label = '📝 ' + ((o.text || '').replace(/\s+/g, ' ').trim() || 'Script — click and type');
+      else if ((kk === 'gfx' || kk === 'pip') && o.name) { label += o.name; } else
       if (kk === 'gfx') label += o.kind === 'image' ? '🖼 ' + ((m || {}).name || 'Picture') : o.kind === 'web' || o.kind === 'device' ? objName(o) : GFX.TYPES[o.kind].name + (o.title || o.text || o.label || o.name ? ': ' + String(o.title || o.text || o.label || o.name).split('\n')[0] : '');
       else if (C.key === 'zoom') label = `🔍 Zoom ${(+o.scale).toFixed(1)}×${o.auto ? '  ·  auto' : ''}`;
       else if (C.key === 'canvas') { label = '🎨 Canvas  ·  ' + fmt(o.dur); c.shadowColor = '#000'; c.shadowBlur = 3; }
@@ -8667,6 +8679,61 @@ function insertGap(t, L, what) {      // what: 'all' (videos, sounds, graphics) 
   commit(); layoutClips(); ui.dirtyTl = true; seek(t); renderProps();
   toast(`Inserted ${fmt(L)} of empty space at ${fmt(t)}`);
 }
+/* ---- script notes: your words for each part, shown over the preview while you edit (never exported) ---- */
+const PROMPT = (() => { try { return { on: true, size: 24, pos: 'bottom', ...JSON.parse(localStorage.getItem('se_prompt') || '{}') }; } catch (e) { return { on: true, size: 24, pos: 'bottom' }; } })();
+function savePrompt() { try { localStorage.setItem('se_prompt', JSON.stringify(PROMPT)); } catch (e) {} }
+const notesSorted = () => proj.gfx.filter(g => g.kind === 'note').sort((a, b) => a.start - b.start);
+function updatePrompter() {
+  const box = document.getElementById('prompt'), btn = document.getElementById('promptB'); if (!box) return;
+  const ns = notesSorted(); if (btn) { btn.style.display = ns.length ? '' : 'none'; btn.classList.toggle('on', PROMPT.on); }
+  const t = ui.t, cur = ns.filter(g => t >= g.start && t < g.start + g.dur).pop(), nxt = ns.find(g => g.start > t);
+  const show = PROMPT.on && ns.length && (cur || (nxt && nxt.start - t < 3));
+  box.style.display = show ? 'block' : 'none'; if (!show) return;
+  box.classList.toggle('top', PROMPT.pos === 'top'); box.style.setProperty('--psz', PROMPT.size + 'px');
+  const txt2 = cur ? (cur.text || '').trim() || '(empty note — click it on the timeline and type)' : '', nt = nxt ? (nxt.text || '').trim().replace(/\s+/g, ' ') : '';
+  const pt = box.querySelector('.pt'), pn = box.querySelector('.pn'); if (pt._v !== txt2) { pt.textContent = txt2; pt._v = txt2; }
+  const nl = nxt ? (cur ? 'Next: ' : `Coming in ${Math.max(0, nxt.start - t).toFixed(1)}s: `) + (nt.length > 90 ? nt.slice(0, 90) + '…' : nt) : ''; if (pn._v !== nl) { pn.textContent = nl; pn._v = nl; }
+  box.querySelector('i').style.width = cur ? (clamp((t - cur.start) / cur.dur, 0, 1) * 100).toFixed(1) + '%' : '0';
+}
+function addNote(text, start, dur) {
+  start = start ?? ui.t; const ns = notesSorted(), nx = ns.find(g => g.start > start + 0.01);
+  if (dur == null) dur = nx ? Math.max(1, Math.min(6, nx.start - start)) : 6;
+  const g = GFX.create('note', start); g.dur = +dur.toFixed(2); g.text = text || ''; g.sound = false;
+  proj.gfx.push(g); if (text == null) { commit(); select('gfx', g.id); renderProps(); setTimeout(() => { const ta = document.querySelector('#noteTA'); if (ta) ta.focus(); }, 40); }
+  return g;
+}
+function readSecs(t2, wpm) { const w = (t2 || '').trim().split(/\s+/).filter(Boolean).length; return Math.max(1.5, w / ((wpm || 150) / 60) + 0.6); }
+function notePanel(p, head, o) {
+  head('📝', 'Script note', 'Only you see this — it is never in the exported video');
+  const ta = el('textarea', { class: 'inp', id: 'noteTA', rows: 8, placeholder: 'Write what you will say in this part…' }); ta.value = o.text || ''; ta.style.fontSize = '15px'; ta.style.lineHeight = '1.45';
+  ta.oninput = () => { o.text = ta.value; dirty(); }; ta.onchange = () => commit(); p.appendChild(F('What to say here', ta));
+  const ws = (o.text || '').trim().split(/\s+/).filter(Boolean).length; p.appendChild(el('div', { class: 'hint' }, ws ? `${ws} words · about ${readSecs(o.text).toFixed(1)}s to read out loud` : 'Tip: press N on the timeline to add a note at the white line.'));
+  const r = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:8px' });
+  r.append(el('button', { class: 'btn', onclick: () => { o.dur = +readSecs(o.text).toFixed(1); commit(); dirty(); renderProps(); } }, '⏱ Length = reading time'),
+    el('button', { class: 'btn', onclick: () => { seek(o.start); startPlay(); } }, '▶ Play this part'),
+    el('button', { class: 'btn', onclick: () => { const g = addNote('', o.start + o.dur); commit(); select('gfx', g.id); renderProps(); } }, '➕ Next note after this'));
+  p.appendChild(r);
+  p.appendChild(el('div', { class: 'h', style: 'margin-top:18px' }, 'Showing it while you edit'));
+  p.appendChild(F('', (() => { const b = el('button', { class: 'btn' + (PROMPT.on ? ' pri' : '') }, PROMPT.on ? '👁 Shown over the preview' : '🙈 Hidden'); b.onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); renderProps(); }; return b; })()));
+  { const w = el('div', { class: 'seg' }); for (const [lab, v] of [['Bottom', 'bottom'], ['Top', 'top']]) { const b = el('button', { class: PROMPT.pos === v ? 'on' : '' }, lab); b.onclick = () => { PROMPT.pos = v; savePrompt(); updatePrompter(); renderProps(); }; w.appendChild(b); } p.appendChild(F('Where on the preview', w)); }
+  { const sl = el('input', { type: 'range', min: 14, max: 48, step: 1 }); sl.value = PROMPT.size; sl.oninput = () => { PROMPT.size = +sl.value; savePrompt(); updatePrompter(); }; p.appendChild(F('Text size', sl)); }
+  p.appendChild(el('div', { class: 'h', style: 'margin-top:18px' }, 'Whole script at once'));
+  p.appendChild(el('button', { class: 'btn', onclick: scriptDialog }, '📄 Paste my full script → make notes'));
+  p.appendChild(el('button', { class: 'btn danger', style: 'margin-top:8px', onclick: () => deleteSel() }, 'Delete this note'));
+}
+function scriptDialog() {
+  const d = modal(`<h2>Paste your full script</h2><div class="sub">Each paragraph (empty line between) becomes one note on the timeline, starting at the white line. Each note is as long as it takes to read it out loud.</div>
+    <div class="field"><textarea class="inp" id="scTA" rows="12" placeholder="Hi everyone, today I will show you…&#10;&#10;First, open ChatViro and…"></textarea></div>
+    <div class="field"><label>Speaking speed</label><div class="seg" id="scSp"><button data-v="120">Slow</button><button data-v="150" class="on">Normal</button><button data-v="180">Fast</button></div></div>
+    <div class="field"><label class="chk"><input type="checkbox" id="scLine"> Every line is a new note (not only paragraphs)</label></div>
+    <div class="foot"><button class="btn" data-x>Cancel</button><button class="btn pri" id="scGo">Make notes</button></div>`);
+  let wpm = 150; d.querySelectorAll('#scSp button').forEach(b => b.onclick = () => { wpm = +b.dataset.v; d.querySelectorAll('#scSp button').forEach(z => z.classList.toggle('on', z === b)); });
+  d.querySelector('#scGo').onclick = () => { const raw = d.querySelector('#scTA').value, byLine = d.querySelector('#scLine').checked;
+    const parts = (byLine ? raw.split(/\n+/) : raw.split(/\n\s*\n+/)).map(x => x.trim()).filter(Boolean); if (!parts.length) return toast('Paste your script first');
+    let t = ui.t; for (const part of parts) { const L = readSecs(part, wpm); addNote(part, t, L); t += L; }
+    d.close(); commit(); ui.dirtyTl = true; renderProps(); toast(`${parts.length} notes added · about ${fmt(t - ui.t)} of talking`); };
+  setTimeout(() => d.querySelector('#scTA').focus(), 30);
+}
 function gapDialog() {
   let what = 'all';
   const d = modal(`<h2>Insert empty space</h2><div class="sub">At the white line (${fmt(ui.t)}). Everything after it moves to the right by the same amount — nothing is cut away.</div>
@@ -9269,6 +9336,7 @@ function renderProps() {
       el('button', { class: 'btn', onclick: splitAt }, 'Split here'), el('button', { class: 'btn danger', onclick: deleteSel }, ICON.trash + 'Delete'));
     p.appendChild(a); return;
   }
+  if (t === 'gfx' && o.kind === 'note') { notePanel(p, head, o); return; }
   if (t === 'gfx') {
     const T = GFX.TYPES[o.kind]; GFX.norm(o); head(ICON[o.kind], o.name || T.name, 'Drag on the video to move · drag the white dots to resize');
     p.appendChild(F('Name (shown on the timeline and in group lists)', textIn(o, 'name', false, objName({ ...o, name: '' }))));
@@ -10746,7 +10814,7 @@ async function changePasteFolder() { try { const dir = await showDirectoryPicker
 $('#importBig').onclick = pickFiles;
 $('#fileIn').onchange = e => { importFiles([...e.target.files].map(f => ({ file: f }))); e.target.value = ''; };
 $('#playbtn').onclick = togglePlay;
-$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#gapB').onclick = gapDialog;
+$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#gapB').onclick = gapDialog; $('#noteB').onclick = () => addNote(); $('#promptB').onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); };
 $('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? rangeDelete() : deleteSel(); $('#silB').onclick = pausesDialog;
 $('#undoB').onclick = undo; $('#redoB').onclick = redo; $('#exportB').onclick = exportDialog;
 $('#zoomB').onclick = addZoom; $('#azoomB').onclick = autoZoomDialog; $('#splitScrB').onclick = splitDialog;
@@ -10857,6 +10925,7 @@ document.addEventListener('keydown', e => {
   else if (k === 's' && !ctrl) splitAt();
   else if (k === 'm' && !ctrl) addMark();
   else if (k === 'g' && !ctrl) gapDialog();
+  else if (k === 'n' && !ctrl) addNote();
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); ui.range ? rangeDelete() : deleteSel(); }
   else if (k === 'arrowleft') { e.preventDefault(); seek(ui.t - (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'arrowright') { e.preventDefault(); seek(ui.t + (e.shiftKey ? 1 : 1 / fps0())); }
