@@ -3050,8 +3050,8 @@ opt | I agree to the Terms and Privacy Policy | on`;
   const ICONS = {}; for (const cat in ICONSET) Object.assign(ICONS, ICONSET[cat]);
   const iconPath = (() => { const c = new Map(); return n => { if (!c.has(n)) c.set(n, typeof Path2D !== 'undefined' ? new Path2D(ICONS[n] || ICONS.star) : null); return c.get(n); }; })();
   /* ================= YouTube helpers: engagement, explainers, fun, social, practical ================= */
-  const EXTRA_KINDS = ['icons', 'arrow', 'subscribe', 'upnext', 'countdown', 'vprogress', 'reactions', 'rating', 'pricetag', 'tipbox', 'confetti', 'shake', 'timecard', 'waveform', 'socials', 'qr', 'comment', 'blurhide', 'watermark', 'wipe'];
-  const FULL_EXTRA = ['confetti', 'shake', 'timecard', 'wipe'];
+  const EXTRA_KINDS = ['icons', 'arrow', 'subscribe', 'upnext', 'countdown', 'vprogress', 'reactions', 'rating', 'pricetag', 'tipbox', 'confetti', 'shake', 'timecard', 'waveform', 'socials', 'qr', 'comment', 'blurhide', 'watermark', 'wipe', 'outro'];
+  const FULL_EXTRA = ['confetti', 'shake', 'timecard', 'wipe', 'outro'];
   Object.assign(TYPES, {
     icons: { name: 'Icons', desc: '170+ ready icons that pop, bounce, spin or draw', dur: 4, anim: 'fade',
       def: { icons: ['play', 'heart', 'bell'], labels: '', ibg: 'circle', ianim: 'pop', iloop: 'float', color: '#ffffff', isize: 1, ithick: 1, gap: 0.25, x: 0.5, y: 0.5 }, slots: { main: ['Sound for each icon', 'pop'] } },
@@ -3081,6 +3081,8 @@ opt | I agree to the Terms and Privacy Policy | on`;
     shake: { name: 'Screen shake + flash', desc: 'The video shakes with a white flash', dur: 0.8, anim: 'fade',
       def: { strength: 1, flash: true }, slots: { main: ['Hit sound', 'boom'] } },
     note: { name: '📝 Script note', desc: 'Your script for this part — shown only to you while editing, never in the exported video', dur: 6, anim: 'none', hidden: true, def: { text: '', sound: false }, slots: {} },
+    outro: { name: 'Ending: thanks for watching / bye bye', desc: 'Funny full-screen ending — waving buddy, bye bye, see you soon, THE END stamp…', dur: 5, anim: 'fade',
+      def: { ostyle: 'wave', pal: 'party', obg: 'sunburst', text: '', text2: 'Don’t forget to like & subscribe', h1: 1 }, slots: { main: ['Start sound', 'pop'], end: ['Funny sound', 'bounce'] } },
     wipe: { name: 'Transition (full-screen wipe)', desc: 'Colourful wipe across the screen — slides, circles, dots, waves, glitch… put it where one part changes to the next', dur: 1.2, anim: 'fade',
       def: { wstyle: 'slide', pal: 'brand', wdir: 'right', text: '' }, slots: { main: ['Transition sound', 'whoosh'] } },
     timecard: { name: '“Later…” title card', desc: '“Meanwhile…” or “3 hours later” full-screen card', dur: 2.5, anim: 'fade',
@@ -3227,6 +3229,77 @@ opt | I agree to the Terms and Privacy Policy | on`;
           if (tx) { ctx.font = `900 ${110 * g.h1}px ${FF}`; const ls = wrap(ctx, tx, 1600); ls.forEach((l, i) => txt(ctx, l, 0, yy + (i - (ls.length - 1) / 2) * 120 * g.h1 + 38 * g.h1, `900 ${110 * g.h1}px ${FF}`, g.textColor || '#ffffff', 'center')); }
           ctx.restore(); } }
         return;
+      }
+      if (g.kind === 'outro') {
+        const st = g.ostyle || 'wave', PALS = { party: ['#7c3aed', '#ec4899', '#facc15'], whatsapp: ['#075e54', '#25d366', '#dcf8c6'], sunny: ['#f97316', '#facc15', '#fff7ed'], ocean: ['#1e3a8a', '#06b6d4', '#a5f3fc'], candy: ['#f472b6', '#a78bfa', '#fef08a'], night: ['#0f172a', '#334155', '#f8fafc'] };
+        const C = PALS[g.pal || 'party'] || PALS.party, T = lt, D = g.dur, cx = RW / 2, cy = RH / 2, out = clamp((D - T) / 0.5), FFo = fam(g.font) || '"Segoe UI", system-ui';
+        const MAIN = g.text || ({ wave: 'Thanks for watching!', bye: 'Bye bye!', rocket: 'See you soon!', stamp: 'THE END', peek: 'See you next time!', tv: 'Bye for now!', sunburst: "That's all for today!" }[st]);
+        const SUB = g.text2 ?? 'Don’t forget to like & subscribe';
+        ctx.save(); ctx.globalAlpha *= out;
+        // background
+        const bg = g.obg || 'sunburst';
+        if (bg !== 'none') { const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, RW * 0.75); gr.addColorStop(0, C[1]); gr.addColorStop(1, C[0]); ctx.fillStyle = gr; ctx.globalAlpha *= clamp(T / 0.3); ctx.fillRect(0, 0, RW, RH); ctx.globalAlpha = out;
+          if (bg === 'sunburst') { ctx.save(); ctx.translate(cx, cy); ctx.rotate(T * 0.25); ctx.fillStyle = 'rgba(255,255,255,0.08)'; for (let i = 0; i < 18; i++) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, RW, i * Math.PI / 9, i * Math.PI / 9 + Math.PI / 18); ctx.closePath(); ctx.fill(); } ctx.restore(); }
+          if (bg === 'dots') { ctx.fillStyle = 'rgba(255,255,255,0.1)'; for (let y = 0; y < RH + 60; y += 60) for (let x = (y / 60) % 2 * 30; x < RW + 60; x += 60) { ctx.beginPath(); ctx.arc(x, (y + T * 40) % (RH + 60) - 30, 8, 0, 7); ctx.fill(); } } }
+        // helpers: bouncy letters, the blob buddy, confetti, emoji
+        const letters = (s, x, y, size, col, t0, kind = 'drop', stroke = true) => { ctx.font = `900 ${size}px ${FFo}`; const chars = [...s], ws = chars.map(ch => ctx.measureText(ch).width), tw = ws.reduce((a, b) => a + b, 0); let xx = x - tw / 2;
+          chars.forEach((ch, i) => { const p = clamp((T - t0 - i * 0.045) / 0.5); if (p <= 0) { xx += ws[i]; return; } let dy = 0, sc = 1, rot = 0;
+            if (kind === 'drop') { const bo = u => { const n1 = 7.5625, d1 = 2.75; return u < 1 / d1 ? n1 * u * u : u < 2 / d1 ? n1 * (u -= 1.5 / d1) * u + 0.75 : u < 2.5 / d1 ? n1 * (u -= 2.25 / d1) * u + 0.9375 : n1 * (u -= 2.625 / d1) * u + 0.984375; }; dy = -(1 - bo(p)) * size * 2.2; }
+            else if (kind === 'pop') sc = eBack(p); else if (kind === 'jelly') { sc = eBack(p); rot = Math.sin(T * 6 + i) * 0.08; }
+            if (p >= 1) dy += Math.sin(T * 5 - i * 0.55) * size * 0.06;
+            ctx.save(); ctx.translate(xx + ws[i] / 2, y + dy); ctx.rotate(rot); ctx.scale(sc, sc * (kind === 'jelly' ? 1 + Math.sin(T * 9 + i) * 0.05 : 1)); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+            if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = size * 0.14; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.strokeText(ch, 0, size * 0.36 + size * 0.05); ctx.strokeStyle = C[0]; ctx.lineWidth = size * 0.12; ctx.strokeText(ch, 0, size * 0.36); }
+            ctx.fillStyle = Array.isArray(col) ? col[i % col.length] : col; ctx.fillText(ch, 0, size * 0.36); ctx.restore(); xx += ws[i]; }); };
+        const fit = (s, size, maxW) => { ctx.font = `900 ${size}px ${FFo}`; const w0 = ctx.measureText(s).width; return w0 > maxW ? size * maxW / w0 : size; };
+        const subT = (y, t0) => { if (!SUB) return; const p = eOut(clamp((T - t0) / 0.5)); if (p <= 0) return; ctx.save(); ctx.globalAlpha *= p; ctx.font = `700 ${52 * g.h1}px ${FFo}`; const tw = ctx.measureText(SUB).width + 70; ctx.translate(cx, y + (1 - p) * 40);
+          rr(ctx, -tw / 2, -46, tw, 80, 40); ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill(); txt(ctx, SUB, 0, 12, `700 ${52 * g.h1}px ${FFo}`, C[0], 'center', false); ctx.restore(); };
+        const blob = (x, y, s, opts = {}) => {   // a round, friendly character of our own: body, big eyes, smile, waving arm
+          const col = g.bcol || '#facc15', sq = 1 + Math.sin(T * 6) * 0.03;
+          ctx.save(); ctx.translate(x, y); ctx.scale(s * sq, s / sq);
+          ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(0, 150, 120, 20, 0, 0, 7); ctx.fill();
+          const bg2 = ctx.createRadialGradient(-40, -60, 20, 0, 0, 170); bg2.addColorStop(0, '#ffffff66'); bg2.addColorStop(0.25, col); bg2.addColorStop(1, shade(col, -0.25)); ctx.fillStyle = bg2; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 8;
+          ctx.beginPath(); ctx.ellipse(0, 0, 140, 150, 0, 0, 7); ctx.fill(); ctx.stroke();
+          { const wave = opts.wave !== false ? Math.sin(T * 9) * 0.5 : 0; ctx.fillStyle = col; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 7;
+            ctx.save(); ctx.translate(118, -30); ctx.rotate(0.55 + wave); rr(ctx, -17, -120, 34, 125, 17); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0, -124, 28, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+            ctx.save(); ctx.translate(-122, 30); ctx.rotate(0.45 + Math.sin(T * 3) * 0.08); rr(ctx, -16, -8, 32, 96, 16); ctx.fill(); ctx.stroke(); ctx.restore(); }
+          const blink = (T % 3.1) > 2.95, look = opts.look ?? Math.sin(T * 1.3) * 10;
+          for (const ex of [-48, 48]) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(ex, -30, 34, blink ? 4 : 40, 0, 0, 7); ctx.fill(); ctx.lineWidth = 5; ctx.stroke(); if (!blink) { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ex + look, -22, 17, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex + look - 6, -29, 6, 0, 7); ctx.fill(); } }
+          ctx.fillStyle = '#ff8fab88'; for (const ex of [-88, 88]) { ctx.beginPath(); ctx.ellipse(ex, 30, 22, 13, 0, 0, 7); ctx.fill(); }
+          ctx.fillStyle = '#3b0a1a'; ctx.beginPath(); ctx.moveTo(-50, 40); ctx.quadraticCurveTo(0, 115 + Math.sin(T * 8) * 8, 50, 40); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#ff6b8b'; ctx.beginPath(); ctx.ellipse(0, 78 + Math.sin(T * 8) * 4, 22, 12, 0, 0, 7); ctx.fill();
+          ctx.restore(); };
+        const confetti = (t0, n = 80) => { const rnd = seeded(g.id + 'cf'); for (let i = 0; i < n; i++) { const x = rnd() * RW, sp = 220 + rnd() * 360, d0 = rnd() * 1.2, sz = 10 + rnd() * 14, c2 = ['#facc15', '#22c55e', '#38bdf8', '#f472b6', '#a78bfa', '#fb923c'][i % 6], tt = T - t0 - d0; if (tt < 0) continue;
+          const y = -40 + tt * sp; if (y > RH + 40) continue; ctx.save(); ctx.translate(x + Math.sin(tt * 3 + i) * 40, y); ctx.rotate(tt * 5 + i); ctx.fillStyle = c2; ctx.fillRect(-sz / 2, -sz / 4, sz, sz / 2); ctx.restore(); } };
+        const emoji = (e, x, y, size, rot = 0) => { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.font = `${size}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e, 0, 0); ctx.restore(); };
+        const tc = g.textColor || '#ffffff', rainbow = g.rainbowT ? ['#facc15', '#fb7185', '#38bdf8', '#4ade80', '#c084fc'] : tc;
+        if (st === 'wave') { const bp = eBack(clamp((T - 0.15) / 0.6)); blob(cx, RH * 0.62 + (1 - bp) * 600, 1.3);
+          const sz = fit(MAIN, 150 * g.h1, RW * 0.9); letters(MAIN, cx, RH * 0.2, sz, rainbow, 0.5, 'drop'); subT(RH * 0.93, 1.4); confetti(0.9); }
+        else if (st === 'bye') { const p = eBack(clamp(T / 0.5)); emoji(g.emoji || '👋', cx, RH * 0.33, 300 * p, Math.sin(T * 10) * 0.45 * clamp(T / 0.5));
+          const sz = fit(MAIN, 190 * g.h1, RW * 0.9); letters(MAIN, cx, RH * 0.66, sz, rainbow, 0.35, 'jelly'); subT(RH * 0.86, 1.1); }
+        else if (st === 'rocket') { const k = clamp((T - 0.4) / 1.6), ex = -200 + k * (RW + 400), ey = RH * 0.8 - k * RH * 0.7 + Math.sin(k * 12) * 20;
+          const rnd = seeded(g.id + 'p'); for (let i = 0; i < 26; i++) { const kk = k - i * 0.02; if (kk <= 0 || k >= 1.02) continue; const px = -200 + kk * (RW + 400), py = RH * 0.8 - kk * RH * 0.7 + Math.sin(kk * 12) * 20, a = 1 - i / 26; ctx.beginPath(); ctx.arc(px - 40, py + 40, (20 + i * 2.2) * (0.7 + rnd() * 0.5), 0, 7); ctx.fillStyle = `rgba(255,255,255,${(0.5 * a).toFixed(3)})`; ctx.fill(); }
+          if (k > 0 && k < 1) emoji(g.emoji || '🚀', ex, ey, 200, 0);
+          const sz = fit(MAIN, 170 * g.h1, RW * 0.9); letters(MAIN, cx, RH * 0.48, sz, rainbow, 1.0, 'pop'); subT(RH * 0.72, 1.7); }
+        else if (st === 'stamp') { const p = clamp((T - 0.35) / 0.28), s2 = p < 1 ? 3 - 2 * eOut(p) : 1, hit = T > 0.63 && T < 1.0 ? Math.sin((T - 0.63) * 60) * 16 * (1 - (T - 0.63) / 0.37) : 0;
+          ctx.save(); ctx.translate(hit, hit * 0.4);
+          if (T > 0.63) { const rnd = seeded(g.id + 'ink'); ctx.fillStyle = hexA(g.scol || '#dc2626', 0.85); for (let i = 0; i < 14; i++) { const a = rnd() * 7, d = 330 + rnd() * 260, r2 = 8 + rnd() * 26; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d * eOut(clamp((T - 0.63) / 0.2)), cy - 40 + Math.sin(a) * d * 0.55 * eOut(clamp((T - 0.63) / 0.2)), r2, 0, 7); ctx.fill(); } }
+          if (p > 0) { ctx.translate(cx, cy - 40); ctx.rotate(-0.12); ctx.scale(s2, s2); ctx.globalAlpha *= Math.min(1, p * 3); const sz = fit(MAIN, 210 * g.h1, RW * 0.7); ctx.font = `900 ${sz}px ${FFo}`; const tw = ctx.measureText(MAIN).width + 120;
+            ctx.strokeStyle = g.scol || '#dc2626'; ctx.lineWidth = 18; rr(ctx, -tw / 2, -sz * 0.75, tw, sz * 1.45, 30); ctx.stroke(); ctx.lineWidth = 6; rr(ctx, -tw / 2 + 22, -sz * 0.75 + 22, tw - 44, sz * 1.45 - 44, 18); ctx.stroke();
+            ctx.fillStyle = g.scol || '#dc2626'; ctx.textAlign = 'center'; ctx.fillText(MAIN, 0, sz * 0.36); }
+          ctx.restore(); subT(RH * 0.82, 1.3); }
+        else if (st === 'peek') { const up = eBack(clamp((T - 0.2) / 0.6)) * (1 - eInOut(clamp((T - (D - 0.9)) / 0.5))), by = RH + 120 - up * 470; blob(cx - RW * 0.12, by, 1.15, { look: T < 1.5 ? -14 : 14 });
+          const bp = eBack(clamp((T - 0.9) / 0.4)) * (1 - clamp((T - (D - 1.0)) / 0.3)); if (bp > 0) { const sz = fit(MAIN, 110 * g.h1, RW * 0.42); ctx.font = `900 ${sz}px ${FFo}`; const lines = wrap(ctx, MAIN, RW * 0.38), bw = Math.min(RW * 0.46, Math.max(...lines.map(l => ctx.measureText(l).width)) + 110), bh = lines.length * sz * 1.15 + 90, bx = cx + RW * 0.06, by2 = RH * 0.2;
+            ctx.save(); ctx.translate(bx, by2 + bh); ctx.scale(bp, bp); ctx.translate(-bx, -(by2 + bh)); ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 30; rr(ctx, bx, by2, bw, bh, 48); ctx.fillStyle = '#fff'; ctx.fill(); ctx.beginPath(); ctx.moveTo(bx + 60, by2 + bh - 4); ctx.lineTo(bx - 50, by2 + bh + 80); ctx.lineTo(bx + 150, by2 + bh - 4); ctx.fill(); ctx.shadowBlur = 0;
+              lines.forEach((l, i) => txt(ctx, l, bx + bw / 2, by2 + 45 + sz * 0.85 + i * sz * 1.15, `900 ${sz}px ${FFo}`, C[0], 'center', false)); ctx.restore(); } }
+        else if (st === 'tv') { const off = clamp((T - (D - 0.9)) / 0.5), sy = off < 0.6 ? 1 - eInOut(off / 0.6) * 0.995 : 0.005, sx = off < 0.6 ? 1 : 1 - eInOut((off - 0.6) / 0.4);
+          ctx.save(); ctx.translate(cx, cy); ctx.scale(Math.max(0.002, sx), Math.max(0.004, sy));
+          const sz = fit(MAIN, 180 * g.h1, RW * 0.9); letters(MAIN, 0, -RH * 0.06, sz, rainbow, 0.3, 'jelly'); ctx.translate(-cx, -cy); subT(RH * 0.72, 0.9);
+          if (off > 0) { ctx.fillStyle = `rgba(255,255,255,${(off * 0.9).toFixed(3)})`; ctx.fillRect(0, 0, RW, RH); } ctx.restore();
+          if (off >= 1) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, RW, RH); }
+          ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = (T * 60) % 6; y < RH; y += 6) ctx.fillRect(0, y, RW, 2); ctx.restore(); }
+        else { // sunburst party
+          const p = eBack(clamp((T - 0.2) / 0.6)); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + T * 0.6; emoji(['⭐', '🎉', '💜', '😄', '✨', '👍'][i], cx + Math.cos(a) * RW * 0.36 * p, cy + Math.sin(a) * RH * 0.36 * p, 90, Math.sin(T * 4 + i) * 0.3); }
+          const sz = fit(MAIN, 150 * g.h1, RW * 0.8); letters(MAIN, cx, cy - 10, sz, rainbow, 0.5, 'pop'); subT(RH * 0.78, 1.3); confetti(1.0, 60); }
+        ctx.restore(); return;
       }
       // later card
       const inA = eOut(clamp(lt / 0.25)), oA = eOut(clamp((g.dur - lt) / 0.3)); ctx.globalAlpha = Math.min(inA, oA);
@@ -3487,6 +3560,9 @@ opt | I agree to the Terms and Privacy Policy | on`;
       case 'reactions': { const id = slot(g, 'main', 'none'); if (id) { const n = Math.max(1, Math.min(200, g.count | 0)), span = Math.max(0.5, g.dur - 2); for (let i = 0; i < n; i++) add(i / n * span, id, 0.35); } break; }
       case 'rating': add(0.4, slot(g, 'main', 'rise'), 0.5, g.count ?? 1.5); add(0.4 + (g.count ?? 1.5), slot(g, 'end', 'ding'), 0.7); break;
       case 'pricetag': add(0.6, slot(g, 'main', 'swoosh'), 0.6); add(1.1, slot(g, 'end', 'success'), 0.7); break;
+      case 'outro': { const st = g.ostyle || 'wave'; add(0.1, slot(g, 'main', 'pop'), 0.7);
+        if (st === 'stamp') add(0.62, 'boom', 0.8); else if (st === 'rocket') add(0.4, 'whoosh', 0.8); else if (st === 'tv') add(g.dur - 0.9, 'swoosh', 0.7); else if (st === 'wave' || st === 'sunburst') add(0.9, 'shimmer', 0.5);
+        add(st === 'peek' ? 0.35 : 0.6, slot(g, 'end', 'bounce'), 0.7); break; }
       case 'socials': socialRows(g).forEach((_, i) => add(0.2 + i * (g.gap ?? 0.35), slot(g, 'item', 'pop'), 0.7)); break;
       case 'comment': add(0.05, slot(g, 'main', 'pop'), 0.7); if (g.heart) add(1.2, slot(g, 'end', 'notify'), 0.6); break;
       default: add(0.02, slot(g, 'main', TYPES[g.kind].slots.main[1]), 0.8);
@@ -7231,6 +7307,7 @@ const ICON = {
   tipbox: '<svg class="i" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>',
   confetti: '<svg class="i" viewBox="0 0 24 24"><path d="m4 20 5-13 8 8zM14 4l1 2M19 5l-2 1M20 10h-2M12 2v2"/></svg>',
   shake: '<svg class="i" viewBox="0 0 24 24"><rect x="7" y="5" width="10" height="14" rx="2"/><path d="M3 8v8M21 8v8"/></svg>',
+  outro: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>',
   wipe: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5l-4 14M14 5l-4 14M19 5l-4 14"/></svg>',
   timecard: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v3l2 2"/></svg>',
   waveform: '<svg class="i" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10"/></svg>',
@@ -10054,6 +10131,20 @@ function renderProps() {
       p.appendChild(F('Where it comes from', chipSet('burst', [['🎉 Middle', 'center'], ['From the top', 'top'], ['From both sides', 'sides']]))); p.appendChild(F('Amount', numIn(o, 'count', 10, 500, 10)));
     }
     if (o.kind === 'shake') { p.appendChild(F('Shake strength', slider(o, 'strength', 0.2, 3, 0.05, v => Math.round(v * 100) + '%'))); p.appendChild(F('', toggle('White flash', o, 'flash'))); }
+    if (o.kind === 'outro') {
+      const S = [['👋 Waving buddy', 'wave'], ['🖐 Bye bye', 'bye'], ['🚀 See you soon', 'rocket'], ['🟥 THE END stamp', 'stamp'], ['🙈 Peek-a-boo', 'peek'], ['📺 TV switch-off', 'tv'], ['🎉 Party', 'sunburst']];
+      { const w = el('div', { class: 'chips' }); for (const [lab, v] of S) { const b2 = el('button', { class: (o.ostyle || 'wave') === v ? 'on' : '' }, lab); b2.onclick = () => { o.ostyle = v; o.text = ''; commit(); dirty(); renderProps(); seek(o.start + 0.01); startPlay(); }; w.appendChild(b2); } p.appendChild(F('Style', w, 'Click a style to see it play.')); }
+      p.appendChild(F('Big text (empty = the style\'s own words)', textIn(o, 'text')));
+      { const q = el('div', { class: 'chips' }); for (const t2 of ['Thanks for watching!', 'Bye bye!', 'See you soon!', 'See you next time!', 'Ta-ta for now!', 'Stay awesome!', 'THE END', 'धन्यवाद!', 'আবার দেখা হবে!']) { const b2 = el('button', {}, t2); b2.onclick = () => { o.text = t2; commit(); dirty(); renderProps(); }; q.appendChild(b2); } p.appendChild(F('Quick words', q)); }
+      p.appendChild(F('Small text under it (empty = none)', textIn(o, 'text2')));
+      if (o.ostyle === 'bye' || o.ostyle === 'rocket') p.appendChild(F('Emoji', textIn(o, 'emoji'), o.ostyle === 'bye' ? 'Default 👋' : 'Default 🚀'));
+      p.appendChild(F('Colours', chipSet('pal', [['🎉 Party', 'party'], ['🟢 WhatsApp', 'whatsapp'], ['☀ Sunny', 'sunny'], ['🌊 Ocean', 'ocean'], ['🍬 Candy', 'candy'], ['🌙 Night', 'night']])));
+      p.appendChild(F('Background', chipSet('obg', [['☀ Sun rays', 'sunburst'], ['⚫ Dots', 'dots'], ['Plain', 'plain'], ['None (see the video)', 'none']])));
+      p.appendChild(F('', toggle('Rainbow letters', o, 'rainbowT')));
+      if (['wave', 'peek'].includes(o.ostyle || 'wave')) p.appendChild(F('Buddy colour', colors(o, 'bcol')));
+      if (o.ostyle === 'stamp') p.appendChild(F('Stamp colour', colors(o, 'scol')));
+      p.appendChild(F('Text size', slider(o, 'h1', 0.5, 1.6, 0.05, v => Math.round(v * 100) + '%')));
+    }
     if (o.kind === 'wipe') {
       const W = [['➡ Slide', 'slide'], ['⟋ Diagonal', 'diag'], ['❯ Arrow', 'chevron'], ['☰ Bars', 'bars'], ['▤ Thin stripes', 'stripes'], ['🚪 Doors', 'split'], ['⬤ Circle', 'circle'], ['◎ Rings', 'rings'],
         ['⚫ Dots', 'dots'], ['▦ Tiles', 'squares'], ['🌊 Wave', 'wave'], ['🕒 Clock', 'clock'], ['⧈ Zoom tunnel', 'zoom'], ['💧 Ink blobs', 'ink'], ['⭐ Shapes burst', 'shapes'], ['👾 Glitch', 'glitch'], ['✨ Light flash', 'flash']];
@@ -10390,7 +10481,7 @@ function renderProps() {
       return w; };
     if (o.kind === 'title') p.appendChild(F('Text entry style', chips('style', GFX.TITLE_STYLES), 'Click a style to see it play.'));
     else if (o.kind === 'magnifier') p.appendChild(F('How it comes in', chips('anim', [['Pop', 'pop'], ['Fade', 'fade']])));
-    else if (['pathtrace', 'marker', 'mfill', 'msgflood', 'icons', 'arrow', 'confetti', 'shake', 'timecard', 'wipe', 'vprogress', 'reactions', 'countdown', 'blurhide', 'watermark', 'waveform'].includes(o.kind)) {}
+    else if (['pathtrace', 'marker', 'mfill', 'msgflood', 'icons', 'arrow', 'confetti', 'shake', 'timecard', 'wipe', 'outro', 'vprogress', 'reactions', 'countdown', 'blurhide', 'watermark', 'waveform'].includes(o.kind)) {}
     else if (GFX.STORY_KINDS.includes(o.kind) && !['compare', 'question'].includes(o.kind) && !(o.kind === 'chapter' && o.cstyle === 'corner')) {}
     else p.appendChild(F(o.kind === 'squares' ? 'How each card comes in' : 'How it comes in', chips('anim', GFX.ENTRY.filter(e => (o.kind !== 'squares' || e[1] !== 'wipe') && (o.kind === 'notify' || e[1] !== 'drop'))), 'Click a style to see it play.'));
     o.loopMove ??= ''; o.loopAmt ??= 1; o.loopSpd ??= 1; if (o.kind === 'title') { o.tloop ??= ''; o.tamt ??= 1; }
@@ -10401,7 +10492,7 @@ function renderProps() {
     sec('Timing');
     p.appendChild(F('Starts at (seconds)', numIn(o, 'start', 0, 36000, 0.1)));
     p.appendChild(F('Shows for', slider(o, 'dur', 1, 60, 0.1, v => v.toFixed(1) + 's')));
-    if ((o.kind !== 'title' || o.glass) && !noText && !['tooltip', 'appicon', 'micro', 'process', 'chat', 'divider', 'credits', 'ba', 'speech', 'datecard', 'arrow', 'countdown', 'vprogress', 'pricetag', 'confetti', 'shake', 'timecard', 'wipe', 'reactions', 'blurhide', 'watermark'].includes(o.kind) && !(o.kind === 'comment' && o.ctheme === 'light') && !(o.kind === 'icons' && o.ibg !== 'glass') && o.kind !== 'device' && o.kind !== 'wachat' && o.kind !== 'wadual' && !GFX.NEW_KINDS.includes(o.kind) && !(o.kind === 'web' && o.wtheme !== 'glass') && !(o.kind === 'waveform' && (!o.box || o.wstyle === 'circle')) && !(o.kind === 'calendar' && o.ctheme === 'light') && !(o.kind === 'chapter' && o.cstyle === 'full') && !(o.kind === 'quote' && !o.glass) && !(o.kind === 'map' && !o.box) && !(o.kind === 'button' && o.bstyle !== 'glass') && (o.box !== false || !['progress', 'counter', 'percent', 'ring', 'bars', 'pie', 'line', 'spinner'].includes(o.kind))) {
+    if ((o.kind !== 'title' || o.glass) && !noText && !['tooltip', 'appicon', 'micro', 'process', 'chat', 'divider', 'credits', 'ba', 'speech', 'datecard', 'arrow', 'countdown', 'vprogress', 'pricetag', 'confetti', 'shake', 'timecard', 'wipe', 'outro', 'reactions', 'blurhide', 'watermark'].includes(o.kind) && !(o.kind === 'comment' && o.ctheme === 'light') && !(o.kind === 'icons' && o.ibg !== 'glass') && o.kind !== 'device' && o.kind !== 'wachat' && o.kind !== 'wadual' && !GFX.NEW_KINDS.includes(o.kind) && !(o.kind === 'web' && o.wtheme !== 'glass') && !(o.kind === 'waveform' && (!o.box || o.wstyle === 'circle')) && !(o.kind === 'calendar' && o.ctheme === 'light') && !(o.kind === 'chapter' && o.cstyle === 'full') && !(o.kind === 'quote' && !o.glass) && !(o.kind === 'map' && !o.box) && !(o.kind === 'button' && o.bstyle !== 'glass') && (o.box !== false || !['progress', 'counter', 'percent', 'ring', 'bars', 'pie', 'line', 'spinner'].includes(o.kind))) {
       sec('Glass');
       if (o.kind === 'title') p.appendChild(F('', toggle('Show glass box', o, 'glass')));
       const GS = ['#ffffff', '#0e1018', '#7c5cff', '#3b82f6', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899'];
@@ -10425,7 +10516,7 @@ function renderProps() {
       p.appendChild(F('Border thickness', slider(o, 'edgeWidth', 0, 12, 0.2, v => v < 0.1 ? 'None' : v.toFixed(1) + 'px'), 'A thick coloured border also glows a little.'));
     }
     if (o.kind !== 'popout' && o.kind !== 'cursor') movesUI(p, o, 'scale', 0.2, 3);
-    if (!['cursor', 'confetti', 'shake', 'timecard', 'wipe', 'divider', 'credits', 'vprogress', 'watermark'].includes(o.kind)) groupUI(p, o);
+    if (!['cursor', 'confetti', 'shake', 'timecard', 'wipe', 'outro', 'divider', 'credits', 'vprogress', 'watermark'].includes(o.kind)) groupUI(p, o);
     sec('Size & place');
     p.appendChild(F('Accent colour', colors(o, 'accent')));
     p.appendChild(F('Overall size', slider(o, 'scale', 0.3, 3, 0.05, v => Math.round(v * 100) + '%'), GFX.resizable(o) ? 'Drag the white dots on the video to change width and height freely.' : ''));
