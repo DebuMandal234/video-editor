@@ -71,6 +71,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 #prompt .pn{font:500 13px 'Segoe UI',system-ui;color:#facc15;margin-top:6px;opacity:.9}
 #prompt i{position:absolute;left:0;bottom:0;height:3px;background:#facc15;width:0}
 #prompt.top i{top:0;bottom:auto}
+#followB.on{background:#7c5cff22;border-color:#7c5cff}
 #promptB.on{background:#facc1533;border-color:#facc15;color:#facc15}
 #pvwrap{position:relative;box-shadow:0 30px 80px #000a,0 0 0 1px #ffffff10;border-radius:10px;overflow:hidden;background:#000}
 #pv{display:block;width:100%;height:100%}
@@ -297,6 +298,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <button class="btn" id="azoomB" title="Find where you type or click and zoom in automatically"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/></svg>Auto-zoom</button>
       <button class="btn" id="canvasB" title="A coloured background — change colours over time"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 16l5-4 4 3 4-5 5 6"/></svg>Canvas</button>
       <button class="btn" id="markB" title="Put a mark at the white line (key M). Click a mark to jump to it, drag it to move it, double-click it to remove it">📍 Mark</button>
+      <button class="btn" id="followB" title="While playing: keep the white line in the middle and slide the timeline (so you see what is coming), or let the line move across">◉ Line in middle</button>
       <button class="btn" id="noteB" title="Write your script for this part (key N). Only you see it — it is never in the exported video">📝 Script</button>
       <button class="btn" id="gapB" title="Push everything after the white line to the right and leave empty space (key G)">⇥ Insert space</button>
       <button class="btn" id="markSelB" title="Select the part between the two marks around the white line, then press Delete">⇤⇥ Select between marks</button>
@@ -7779,10 +7781,14 @@ function playTick() {
   if (ui.t >= d) { ui.t = d; stopPlay(); }
   // keep the playhead visible
   const x = tlX(ui.t), w = tl.clientWidth;
-  if (x > w - 60 || x < LBL) { ui.scroll = Math.max(0, ui.t * ui.zoom - (w - LBL) * 0.2); }
+  if (TLFOLLOW.centre) {   // white line stays in the middle and the timeline slides left; near the end the line walks to the end
+    const vw = w - LBL, end = Math.max(0, d * ui.zoom - vw + 40); ui.scroll = clamp(ui.t * ui.zoom - vw / 2, 0, end); ui.dirtyTl = true;
+  } else if (x > w - 60 || x < LBL) { ui.scroll = Math.max(0, ui.t * ui.zoom - (w - LBL) * 0.2); }
   dirty();
 }
 
+const TLFOLLOW = (() => { try { return { centre: true, ...JSON.parse(localStorage.getItem('se_tlfollow') || '{}') }; } catch (e) { return { centre: true }; } })();
+function setFollow(v) { TLFOLLOW.centre = v; try { localStorage.setItem('se_tlfollow', JSON.stringify(TLFOLLOW)); } catch (e) {} const b = document.getElementById('followB'); if (b) { b.classList.toggle('on', v); b.textContent = v ? '◉ Line in middle' : '▷ Line moves'; } }
 /* ---------------- timeline ---------------- */
 const tl = $('#tl'), tctx = tl.getContext('2d');
 const LBL = 96, RUL = 28;
@@ -10814,7 +10820,7 @@ async function changePasteFolder() { try { const dir = await showDirectoryPicker
 $('#importBig').onclick = pickFiles;
 $('#fileIn').onchange = e => { importFiles([...e.target.files].map(f => ({ file: f }))); e.target.value = ''; };
 $('#playbtn').onclick = togglePlay;
-$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#gapB').onclick = gapDialog; $('#noteB').onclick = () => addNote(); $('#promptB').onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); };
+$('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#gapB').onclick = gapDialog; $('#noteB').onclick = () => addNote(); $('#followB').onclick = () => setFollow(!TLFOLLOW.centre); setFollow(TLFOLLOW.centre); $('#promptB').onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); };
 $('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? rangeDelete() : deleteSel(); $('#silB').onclick = pausesDialog;
 $('#undoB').onclick = undo; $('#redoB').onclick = redo; $('#exportB').onclick = exportDialog;
 $('#zoomB').onclick = addZoom; $('#azoomB').onclick = autoZoomDialog; $('#splitScrB').onclick = splitDialog;
