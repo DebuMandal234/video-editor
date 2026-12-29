@@ -7904,7 +7904,9 @@ function drawWave(c, pk, rate, a, b, x, y, w, h, color) {
   c.fill();
 }
 function tlSpeed() { let v = 3; try { v = +localStorage.getItem('studio-tlSpeed') || 3; } catch (e) {} return [0.35, 0.6, 1, 1.6, 2.5, 4, 6][clamp(Math.round(v) - 1, 0, 6)]; }
-function maxScroll() { const w = tl.clientWidth - LBL; return Math.max(0, (Math.max(totalDur(), 1) + 3) * ui.zoom - w * 0.6); }
+// you can always scroll well past the end (at least 30 s or most of a screen) to make the project longer
+function maxScroll() { const w = tl.clientWidth - LBL, extra = Math.max(30, (w * 0.7) / ui.zoom); return Math.max(0, (Math.max(totalDur(), 1) + extra) * ui.zoom - w * 0.3); }
+
 function syncHScroll() { const h = $('#tlh'); if (!h || h._drag) return; const ms = maxScroll(); h.style.visibility = ms > 2 ? 'visible' : 'hidden'; h.max = 1000; h.value = ms ? Math.round(ui.scroll / ms * 1000) : 0; }
 function maxVs() { const H = tl.height / devicePixelRatio; return Math.max(0, (rows ? rows.H : 0) - H); }
 function drawTimeline() {
@@ -8027,6 +8029,16 @@ function drawTimeline() {
 }
 /* timeline interaction */
 let drag = null, dragIns = null, snapX = null;
+// while dragging or stretching something near the left/right edge, the timeline keeps scrolling by itself
+let tlEdgeEv = null;
+(function edgeLoop() {
+  requestAnimationFrame(edgeLoop);
+  if (!drag || !tlEdgeEv) return; const r = tl.getBoundingClientRect(), x = tlEdgeEv.clientX - r.left, W = r.width; let v = 0;
+  if (x > W - 50) v = Math.min(40, (x - (W - 50)) * 0.5 + 4); else if (x < LBL + 30 && ui.scroll > 0) v = -Math.min(40, (LBL + 30 - x) * 0.5 + 4);
+  if (!v) return; const before = ui.scroll; ui.scroll = clamp(ui.scroll + v, 0, Math.max(maxScroll(), ui.scroll + Math.max(0, v))); if (ui.scroll === before) return; ui.dirtyTl = true;
+  tlEdgeEv._auto = true; tl.dispatchEvent(new PointerEvent('pointermove', { clientX: tlEdgeEv.clientX, clientY: tlEdgeEv.clientY, pointerId: tlEdgeEv.pointerId, buttons: 1, bubbles: true, shiftKey: tlEdgeEv.shiftKey, altKey: tlEdgeEv.altKey }));
+})();
+tl.addEventListener('pointerup', () => { tlEdgeEv = null; }); tl.addEventListener('pointercancel', () => { tlEdgeEv = null; });
 function hitTl(x, y) {
   const R = rows; if (!R) return null;
   if (R.sb && x >= R.sb.x - 2) return { kind: 'vscroll' };
@@ -8098,9 +8110,10 @@ tl.addEventListener('pointerdown', e => {
   if (h.kind === 'pip' && (ui.t < h.o.start || ui.t > h.o.start + h.o.dur)) seek(h.o.start + Math.min(1, h.o.dur / 2));
   if (h.kind === 'zoom' && (ui.t < h.o.start || ui.t > h.o.start + h.o.dur)) seek(h.o.start + Math.min(1, h.o.dur / 2));
   if (h.kind === 'gfx' && (ui.t < h.o.start || ui.t > h.o.start + h.o.dur)) seek(h.o.start + Math.min(1.5, h.o.dur / 2));
-  drag = { kind: h.kind, cat0: h.cat, part: h.part, o: h.o, x0: x, y0: y, orig: JSON.parse(JSON.stringify(h.o)), moved: false, kids: MULTI_KINDS.includes(h.kind) && h.o.id ? [...new Set([...((h.kind === 'gfx' || h.kind === 'pip') ? descendantsOf(h.o.id) : []), ...((ui.multi || []).length > 1 && ui.multi.includes(h.o.id) ? allTimed().filter(z => ui.multi.includes(z.id) && z !== h.o).flatMap(z => [z, ...(allItems().includes(z) ? descendantsOf(z.id) : [])]) : [])])].filter(z => z !== h.o).map(k => [k, k.start]) : [] };
+  drag = { kind: h.kind, cat0: h.cat, part: h.part, o: h.o, x0: x, s0: ui.scroll, y0: y, orig: JSON.parse(JSON.stringify(h.o)), moved: false, kids: MULTI_KINDS.includes(h.kind) && h.o.id ? [...new Set([...((h.kind === 'gfx' || h.kind === 'pip') ? descendantsOf(h.o.id) : []), ...((ui.multi || []).length > 1 && ui.multi.includes(h.o.id) ? allTimed().filter(z => ui.multi.includes(z.id) && z !== h.o).flatMap(z => [z, ...(allItems().includes(z) ? descendantsOf(z.id) : [])]) : [])])].filter(z => z !== h.o).map(k => [k, k.start]) : [] };
 });
 tl.addEventListener('pointermove', e => {
+  if (drag && e.isTrusted) tlEdgeEv = { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, shiftKey: e.shiftKey, altKey: e.altKey };
   const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (!drag) {
     const h = hitTl(x, y); tl.style.cursor = !h ? 'default' : h.kind === 'vscroll' ? 'ns-resize' : h.part === 'left' || h.part === 'right' || (h.kind === 'ruler' && ui.range && (Math.abs(x - tlX(ui.range.a)) < 7 || Math.abs(x - tlX(ui.range.b)) < 7)) ? 'ew-resize' : h.kind === 'ruler' || h.kind === 'empty' ? 'text' : 'grab';
@@ -8117,7 +8130,7 @@ tl.addEventListener('pointermove', e => {
   if (drag.kind === 'redge') { const t = clamp(snap(tlT(x)), 0, totalDur()); ui.range[drag.k] = t;
     if (ui.range.a > ui.range.b) { const z = ui.range.a; ui.range.a = ui.range.b; ui.range.b = z; drag.k = drag.k === 'a' ? 'b' : 'a'; }
     seek(t); updateRangeBar(); return; }
-  const dt = (x - drag.x0) / ui.zoom, o = drag.o, O = drag.orig; if (Math.abs(x - drag.x0) > 3 || Math.abs(y - drag.y0) > 6) drag.moved = true; if (!drag.moved) return;
+  const dt = (x - drag.x0 + (ui.scroll - (drag.s0 ?? ui.scroll))) / ui.zoom, o = drag.o, O = drag.orig; if (Math.abs(x - drag.x0) > 3 || Math.abs(y - drag.y0) > 6) drag.moved = true; if (!drag.moved) return;
   tl.style.cursor = drag.part === 'body' ? 'grabbing' : 'ew-resize';
   if (drag.kind === 'clip') {
     const m = mediaById(o.mediaId);
