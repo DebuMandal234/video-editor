@@ -6951,10 +6951,10 @@ const EXPORT = (() => {
 
   class VReader {           // frames of one clip, in order, from the original file
     constructor(m, a, b, outFps) { this.m = m; this.tr = m.info.video; this.a = a; this.b = b; this.q = []; this.cur = null; this.done = false;
-      this.tol = 250000 / outFps; this.err = null; this.tries = 0; this.hw = 0; this.skips = 0; this.el = null; }
+      this.tol = 250000 / outFps; this.err = null; this.tries = 0; this.hw = EXPORT.safe ? 1 : 0; this.skips = 0; this.el = null; this.lastOut = performance.now(); }
     mkDec() {
       const tr = this.tr, hwList = ['no-preference', 'prefer-software', 'prefer-hardware'];
-      this.dec = new VideoDecoder({ output: f => { this.q.push(f); this.wake && this.wake(); }, error: e => { this.err = e; this.wake && this.wake(); } });
+      this.dec = new VideoDecoder({ output: f => { this.lastOut = performance.now(); this.q.push(f); this.wake && this.wake(); }, error: e => { this.err = e; this.wake && this.wake(); } }); this.lastOut = performance.now();
       this.dec.configure({ codec: tr.codec, codedWidth: tr.width, codedHeight: tr.height, description: tr.description, hardwareAcceleration: hwList[this.hw % 3] });
     }
     async init() {
@@ -6997,7 +6997,8 @@ const EXPORT = (() => {
           fed++;
         }
         await new Promise(r => { this.wake = r; setTimeout(r, fed ? 30 : 5); }); this.wake = null;
-      } else if (!this.flushed) { this.flushed = true; try { await this.dec.flush(); } catch (x) { this.err = this.err || x; if (this.err) { await this.recover(); return; } } this.done = true; }
+        if (!this.q.length && this.dec.decodeQueueSize > 0 && performance.now() - this.lastOut > 4000) this.err = new Error('The video decoder stopped answering');   // stuck without an error: start again safely
+      } else if (!this.flushed) { this.flushed = true; try { await Promise.race([this.dec.flush(), new Promise((_, rej) => setTimeout(() => rej(new Error('flush timeout')), 6000))]); } catch (x) { this.err = this.err || x; if (this.err) { await this.recover(); return; } } this.done = true; }
       else this.done = true;
     }
     async frameAt(s) {
@@ -7041,7 +7042,7 @@ const EXPORT = (() => {
         try { this.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(s.dts[i] * 1e6 / tr.timescale), duration: Math.round(s.durs[i] * 1e6 / tr.timescale), data })); } catch (x) { this.err = x; break; }
         if (++fed % 64 === 0) await new Promise(r => setTimeout(r, 0));
       }
-      try { await this.dec.flush(); } catch (x) { this.err = this.err || x; }
+      try { await Promise.race([this.dec.flush(), new Promise((_, rej) => setTimeout(() => rej(new Error('sound decoder stopped answering')), 6000))]); } catch (x) { this.err = this.err || x; }
       if (this.err) {      // sound decoder stumbled: start a fresh one and carry on (a tiny moment may go quiet)
         this.err = null; this.atries = (this.atries || 0) + 1; EXPORT.warn = EXPORT.warn || new Set(); EXPORT.warn.add(this.m.name + ' (sound)');
         try { if (this.dec.state !== 'closed') this.dec.close(); } catch (x) {}
@@ -7067,7 +7068,7 @@ const EXPORT = (() => {
   }
 
   async function pickVideoConfig(W, H, fps, bitrate) {
-    for (const codec of avcCodec(W, H, fps)) for (const hw of ['no-preference', 'prefer-software', 'prefer-hardware']) {
+    for (const codec of avcCodec(W, H, fps)) for (const hw of (EXPORT.safe ? ['prefer-software', 'no-preference', 'prefer-hardware'] : ['no-preference', 'prefer-software', 'prefer-hardware'])) {
       const cfg = { codec, width: W, height: H, bitrate, framerate: fps, bitrateMode: 'variable', latencyMode: 'quality', avc: { format: 'avc' }, hardwareAcceleration: hw };
       try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (e) {}
     }
@@ -7114,7 +7115,10 @@ const EXPORT = (() => {
   }
 
   /* plan: { clips:[{m, in, out, start, vol}], gfx:[], sfx:[{t, id, vol, dur}], music:[{m, start, in, dur, vol, fadeIn, fadeOut}], W, H, fps, bitrate, duration } */
-  async function run(plan, sink, onProgress, signal) { EXPORT.warn = null;
+  async function run(plan, sink, onProgress, signal) { EXPORT.warn = null; EXPORT.stage = 'starting';
+    // watchdog: if nothing moves for 30 s, stop this try (the caller starts again in safe mode)
+    let beat = performance.now(), wd = null; const stuckP = new Promise((_, rej) => { wd = setInterval(() => { if (performance.now() - beat > 30000) { clearInterval(wd); const e = new Error('Export got stuck while ' + (EXPORT.stage || 'working')); e.name = 'ExportStuck'; rej(e); } }, 2000); }); stuckP.catch(() => {});
+    const W8 = p => Promise.race([p, stuckP]);
     const { W, H, fps } = plan, OFF = plan.from || 0, total = plan.duration, nFrames = Math.max(1, Math.round(total * fps));
     const AO = !!plan.audioOnly; if (AO) plan.sfx = [];
     const vcfg = AO ? null : await pickVideoConfig(W, H, fps, plan.bitrate), acfg = AO ? null : await pickAudioConfig();
@@ -7240,11 +7244,11 @@ const EXPORT = (() => {
       let cvBg = null, cvCtx = null;
       for (let w0 = 0; w0 < total - 1e-6; w0 += WIN) {
         const w1 = Math.min(total, w0 + WIN);
-        await audioWindow(OFF + w0, OFF + w1);
+        EXPORT.stage = 'reading the sound at ' + fmt(OFF + w0); await W8(audioWindow(OFF + w0, OFF + w1)); beat = performance.now();
         const fEnd = Math.min(nFrames, Math.round(w1 * fps));
         for (; frame < fEnd; frame++) {
           if (signal && signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
-          if (failure) throw failure;
+          if (failure) throw failure; beat = performance.now();
           const T = OFF + frame / fps, c = clipAt(T);
           ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
           let bg = null;
@@ -7252,8 +7256,8 @@ const EXPORT = (() => {
             if (GFX.paintCanvas(cvCtx, plan.canvas, T, W, H)) { ctx.drawImage(cvBg, 0, 0); bg = { src: cvBg, sw: W, sh: H, dx: 0, dy: 0, dw: W, dh: H }; } }
           if (c) {
             let r = vReaders.get(c);
-            if (!r) { for (const [k, v] of vReaders) { v.close(); vReaders.delete(k); } r = new VReader(c.m, c.in, c.out, fps); await r.init(); vReaders.set(c, r); }
-            const f = await r.frameAt(c.in + (T - c.start) * (c.sp || 1));
+            if (!r) { for (const [k, v] of vReaders) { v.close(); vReaders.delete(k); } r = new VReader(c.m, c.in, c.out, fps); await W8(r.init()); vReaders.set(c, r); }
+            EXPORT.stage = 'reading “' + c.m.name + '” at ' + fmt(T); const f = await W8(r.frameAt(c.in + (T - c.start) * (c.sp || 1)));
             if (f) { const sw = f.displayWidth, sh = f.displayHeight, k = Math.min(W / sw, H / sh), P = c.pos || {}, ps = P.s || 1, dw = sw * k * ps, dh = sh * k * ps, dx = (W - dw) / 2 + (P.x || 0) * W, dy = (H - dh) / 2 + (P.y || 0) * H;
               const src = (c.shine ? SHINE.apply(f, sw, sh, c.shine, c.shineOpt || {}) : null) || f;
               const Zv = GFX.viewRect(c.crop, plan.zooms, T);
@@ -7268,26 +7272,26 @@ const EXPORT = (() => {
                 if (q.kind === 'carousel' && plan.gvid) for (let i = 0; i < (q.cards || []).length; i++) { const vm = plan.gvid[q.cards[i].mediaId]; if (!vm) continue;      // video inside a card: next picture, looped
                   const key = q.id + ':' + i, want = (T - q.start) % Math.max(0.1, vm.duration - 0.05); let r = gReaders.get(key);
                   if (!r || want < r.lastT - 0.02) { if (r) r.close(); r = new VReader(vm, want, vm.duration, fps); await r.init(); gReaders.set(key, r); }
-                  r.lastT = want; gFrames.set(key, await r.frameAt(want)); }
-                GFX.draw(ctx, q, T - q.start, { W, H, bg }); }
+                  r.lastT = want; gFrames.set(key, await W8(r.frameAt(want))); }
+                EXPORT.stage = 'drawing “' + ((GFX.TYPES[q.kind] || {}).name || q.kind) + '” at ' + fmt(T); GFX.draw(ctx, q, T - q.start, { W, H, bg }); }
               continue; }
             if (T < q.start || T > q.start + q.dur) { const r0 = pReaders.get(q); if (r0 && T > q.start + q.dur) { r0.close(); pReaders.delete(q); } continue; }
-            let r = pReaders.get(q); if (!r) { r = new VReader(q.m, q.in + (T - q.start), q.in + q.dur, fps); await r.init(); pReaders.set(q, r); }
-            const f = await r.frameAt(q.in + (T - q.start));
+            let r = pReaders.get(q); if (!r) { r = new VReader(q.m, q.in + (T - q.start), q.in + q.dur, fps); await W8(r.init()); pReaders.set(q, r); }
+            EXPORT.stage = 'reading the camera video “' + q.m.name + '” at ' + fmt(T); const f = await W8(r.frameAt(q.in + (T - q.start)));
             GFX.drawPip(ctx, q, T - q.start, f, f ? f.displayWidth : 0, f ? f.displayHeight : 0, W, H);
           }
           { const tr = TRANS.at(plan.cuts, T); if (tr) TRANS.apply(ctx, W, H, tr.c, tr.q); }   // transitions between clips
           const vf = new VideoFrame(canvas, { timestamp: Math.round(frame * 1e6 / fps), duration: Math.round(1e6 / fps) });
           venc.encode(vf, { keyFrame: frame % (fps * 2) === 0 }); vf.close();
-          while (venc.encodeQueueSize > 3) await new Promise(r => setTimeout(r, 2));
+          EXPORT.stage = 'making the MP4 picture at ' + fmt(T); { const w0e = performance.now(); while (venc.encodeQueueSize > 3) { if (failure) throw failure; if (performance.now() - w0e > 15000) { const e = new Error('The video encoder stopped answering'); e.name = 'ExportStuck'; throw e; } await new Promise(r => setTimeout(r, 2)); } }
           if (frame % 15 === 0) {
-            await chain;
+            EXPORT.stage = 'writing the file'; await W8(chain);
             const el = (performance.now() - t0) / 1000, p = (frame + 1) / nFrames;
             onProgress && onProgress({ p, frame, nFrames, elapsed: el, eta: el / p * (1 - p), speed: (frame + 1) / el / fps });
           }
         }
       }
-      await venc.flush(); if (aenc) await aenc.flush();
+      EXPORT.stage = 'finishing'; await W8(venc.flush()); if (aenc) await W8(aenc.flush());
       if (failure) throw failure;
       if (acfg) flushAudio();
       if (failure) throw failure;
@@ -7300,6 +7304,7 @@ const EXPORT = (() => {
       try { await sink.abort(); } catch (_) {}
       throw e;
     } finally {
+      clearInterval(wd);
       GFX.setExportFrames(null); for (const v of gReaders.values()) v.close();
       for (const v of vReaders.values()) v.close(); for (const v of pReaders.values()) v.close(); for (const a of aReaders.values()) a.close();
       try { venc.state !== 'closed' && venc.close(); } catch (e) {} try { aenc && aenc.state !== 'closed' && aenc.close(); } catch (e) {}
@@ -11004,8 +11009,8 @@ function exportDialog() {
       try { handle = await showSaveFilePicker({ suggestedName: name, id: 'studio-export', startIn: 'videos', types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] }); }
       catch (e) { if (e.name === 'AbortError') return; }
     }
-    if (handle) sink = EXPORT.fileSink(await handle.createWritable()); else sink = EXPORT.memorySink();
-    runExport(d, withPart(buildPlan(q, res)), sink, handle ? handle.name : name);
+    const mk = async () => handle ? EXPORT.fileSink(await handle.createWritable()) : EXPORT.memorySink();
+    runExport(d, withPart(buildPlan(q, res)), await mk(), handle ? handle.name : name, mk);
   };
 }
 // the sound of the whole project as one MP3: main video and picture-in-picture recordings, voice track, music and any MP3 you added — not the sound effects of graphics
@@ -11025,20 +11030,21 @@ async function exportMp3(d, name, part) {
   } catch (e) { console.error(e); d.locked = false;
     d.querySelector('.dlg').innerHTML = `<h2>${e.name === 'AbortError' ? 'Cancelled' : 'Could not make the MP3'}</h2><div class="sub">${e.name === 'AbortError' ? 'Nothing was saved.' : (e.message || e)}</div><div class="foot"><button class="btn pri" data-x>Close</button></div>`; }
 }
-async function runExport(d, plan, sink, name) {
-  d.locked = true; const ac = new AbortController();
+async function runExport(d, plan, sink, name, mkSink, safe) {
+  d.locked = true; const ac = new AbortController(); EXPORT.safe = !!safe || localStorage.getItem('se_safeexport') === '1';
   d.querySelector('.dlg').innerHTML = `<h2>Exporting…</h2><div class="sub">${name} · ${plan.W}×${plan.H} · ${plan.fps} fps</div>
     <div class="pbar"><i id="xp"></i></div><div class="pstat"><span id="xpct">Starting…</span><span id="xeta"></span></div>
-    <div class="hint" style="margin-top:14px">Your video is made frame by frame at full quality. You can keep using your computer — just keep this tab open.</div>
+    <div class="hint" style="margin-top:14px">${EXPORT.safe ? '🛟 Safe mode: slower, but avoids the computer\'s video chip getting stuck. ' : ''}Your video is made frame by frame at full quality. You can keep using your computer — just keep this tab open.</div><div class="hint" id="xstage" style="margin-top:6px;color:#facc15"></div>
     <div class="foot"><button class="btn" id="xc">Cancel</button></div>`;
   d.querySelector('#xc').onclick = () => ac.abort();
   const t0 = performance.now(); let wakeLock = null; try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  let lastP = performance.now(); const stw = setInterval(() => { const st = d.querySelector('#xstage'); if (st) st.textContent = performance.now() - lastP > 6000 ? '⏳ Taking a while: ' + (EXPORT.stage || '') + ' …' : ''; }, 1000);
   try {
     const r = await EXPORT.run(plan, sink, p => {
       d.querySelector('#xp').style.width = (p.p * 100).toFixed(1) + '%';
       d.querySelector('#xpct').textContent = `${Math.floor(p.p * 100)}%  ·  frame ${p.frame} of ${p.nFrames}`;
-      d.querySelector('#xeta').textContent = p.p > 0.01 && p.eta ? `about ${fmt(p.eta, false)} left` : '';
-    }, ac.signal);
+      d.querySelector('#xeta').textContent = p.p > 0.01 && p.eta ? `about ${fmt(p.eta, false)} left` : ''; lastP = performance.now();
+    }, ac.signal); clearInterval(stw);
     const blob = sink.blob ? sink.blob() : null;
     if (blob) { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.appendChild(a); a.click(); a.remove(); }
     d.querySelector('.dlg').innerHTML = `<div style="text-align:center;padding:8px 0"><div style="width:64px;height:64px;border-radius:50%;background:var(--grad);display:grid;place-items:center;margin:0 auto 14px;box-shadow:0 10px 30px #5b6cff55">
@@ -11048,7 +11054,12 @@ async function runExport(d, plan, sink, name) {
       <div class="foot" style="justify-content:center"><button class="btn pri" data-x>Done</button></div>`;
     d.locked = false; window.__lastExport = r; playSfx('success', 0.5);
   } catch (e) {
-    console.error(e); d.locked = false; window.__lastExportError = String(e && e.message || e);
+    clearInterval(stw); console.error(e); window.__lastExportError = String(e && e.message || e);
+    if (e.name !== 'AbortError' && !safe && mkSink) {      // stuck or the chip failed: try once more in safe mode (software), and remember it
+      try { localStorage.setItem('se_safeexport', '1'); } catch (x) {}
+      try { wakeLock && wakeLock.release(); } catch (x) {} toast('Trying again in safe mode…');
+      return runExport(d, plan, await mkSink(), name, mkSink, true); }
+    d.locked = false;
     d.querySelector('.dlg').innerHTML = `<h2>${e.name === 'AbortError' ? 'Export cancelled' : 'Export stopped'}</h2><div class="sub">${e.name === 'AbortError' ? 'Nothing was saved.' : 'Something went wrong: ' + (e.message || e)}</div>
       <div class="foot"><button class="btn pri" data-x>Close</button></div>`;
   } finally { try { wakeLock && wakeLock.release(); } catch (e) {} }
