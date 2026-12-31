@@ -6951,42 +6951,69 @@ const EXPORT = (() => {
 
   class VReader {           // frames of one clip, in order, from the original file
     constructor(m, a, b, outFps) { this.m = m; this.tr = m.info.video; this.a = a; this.b = b; this.q = []; this.cur = null; this.done = false;
-      this.tol = 250000 / outFps; this.err = null; }
+      this.tol = 250000 / outFps; this.err = null; this.tries = 0; this.hw = 0; this.skips = 0; this.el = null; }
+    mkDec() {
+      const tr = this.tr, hwList = ['no-preference', 'prefer-software', 'prefer-hardware'];
+      this.dec = new VideoDecoder({ output: f => { this.q.push(f); this.wake && this.wake(); }, error: e => { this.err = e; this.wake && this.wake(); } });
+      this.dec.configure({ codec: tr.codec, codedWidth: tr.width, codedHeight: tr.height, description: tr.description, hardwareAcceleration: hwList[this.hw % 3] });
+    }
     async init() {
       const tr = this.tr;
-      this.dec = new VideoDecoder({ output: f => { this.q.push(f); this.wake && this.wake(); }, error: e => { this.err = e; this.wake && this.wake(); } });
       const cfg = { codec: tr.codec, codedWidth: tr.width, codedHeight: tr.height, description: tr.description, hardwareAcceleration: 'no-preference' };
-      if (!(await VideoDecoder.isConfigSupported(cfg)).supported) throw new Error('This browser cannot read the video in ' + this.m.name);
-      this.dec.configure(cfg);
+      if (!(await VideoDecoder.isConfigSupported(cfg)).supported) { await this.useElement(); return; }
+      this.mkDec();
       this.idx = MP4.keyBefore(tr, MP4.sampleAt(tr, this.a));
       const endT = (this.b + 0.6) * tr.timescale; this.end = tr.samples.n;
       for (let i = this.idx; i < tr.samples.n; i++) if (tr.samples.dts[i] > endT) { this.end = i; break; }
     }
+    // when the browser's decoder stumbles on a frame ("Decoding error"): start a fresh decoder (software first),
+    // go back to the last key frame; if that part is really broken, skip to the next key frame; last resort: read through a video player
+    async recover() {
+      const e = this.err; this.err = null; EXPORT.warn = EXPORT.warn || new Set(); EXPORT.warn.add(this.m.name);
+      try { if (this.dec && this.dec.state !== 'closed') this.dec.close(); } catch (x) {}
+      this.q.forEach(f => { try { f.close(); } catch (x) {} }); this.q = []; this.flushed = false; this.done = false;
+      const s = this.tr.samples, want = Math.max(this.a, this.want || this.a);
+      this.tries++; this.hw++;
+      if (this.tries > 8 || this.skips > 6) { console.warn('video reader: switching to player mode for', this.m.name, e); await this.useElement(); return; }
+      let k = MP4.keyBefore(this.tr, MP4.sampleAt(this.tr, want));
+      if (this.tries > 2) { const bad = Math.max(k, this.idx - 1); let n = bad + 1; while (n < s.n && s.sync && !s.sync[n]) n++; k = Math.min(n, this.end); this.skips++; }   // skip the broken part
+      this.idx = k; this.mkDec();
+    }
+    async useElement() {      // slow but very forgiving: the browser's own video player, one picture at a time
+      try { if (this.dec && this.dec.state !== 'closed') this.dec.close(); } catch (x) {}
+      const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.src = this.m.url || URL.createObjectURL(this.m.file || this.m.info.file);
+      await new Promise(r => { if (v.readyState >= 1) r(); else { v.onloadedmetadata = r; v.onerror = r; setTimeout(r, 8000); } });
+      this.el = v; this.dec = null; EXPORT.warn = EXPORT.warn || new Set(); EXPORT.warn.add(this.m.name);
+    }
     async pump() {
-      if (this.err) throw this.err;
+      if (this.err) { await this.recover(); if (this.el) return; }
       const s = this.tr.samples;
       if (this.idx < this.end) {
         let fed = 0;
         while (this.idx < this.end && this.dec.decodeQueueSize < 6 && fed < 8 && this.q.length < 8) {
           const i = this.idx++, data = await MP4.readSample(this.m.info.file, this.tr, i);
-          this.dec.decode(new EncodedVideoChunk({ type: (!s.sync || s.sync[i]) ? 'key' : 'delta',
-            timestamp: Math.round((s.dts[i] + s.cto[i]) * 1e6 / this.tr.timescale), duration: Math.round(s.durs[i] * 1e6 / this.tr.timescale), data }));
+          try { this.dec.decode(new EncodedVideoChunk({ type: (!s.sync || s.sync[i]) ? 'key' : 'delta',
+            timestamp: Math.round((s.dts[i] + s.cto[i]) * 1e6 / this.tr.timescale), duration: Math.round(s.durs[i] * 1e6 / this.tr.timescale), data })); } catch (x) { this.err = x; break; }
           fed++;
         }
         await new Promise(r => { this.wake = r; setTimeout(r, fed ? 30 : 5); }); this.wake = null;
-      } else if (!this.flushed) { this.flushed = true; await this.dec.flush(); this.done = true; }
+      } else if (!this.flushed) { this.flushed = true; try { await this.dec.flush(); } catch (x) { this.err = this.err || x; if (this.err) { await this.recover(); return; } } this.done = true; }
       else this.done = true;
     }
     async frameAt(s) {
-      const us = s * 1e6 + this.tol;
+      this.want = s;
+      if (this.el) { const v = this.el; if (Math.abs(v.currentTime - s) > 0.001) { await new Promise(r => { const done = () => { v.removeEventListener('seeked', done); r(); }; v.addEventListener('seeked', done); v.currentTime = Math.min(s, Math.max(0, (v.duration || s) - 0.04)); setTimeout(done, 1500); }); }
+        if (!v.videoWidth) return null; v.displayWidth = v.videoWidth; v.displayHeight = v.videoHeight; return v; }
+      const us = s * 1e6 + this.tol; let guard = 0;
       for (;;) {
         while (this.q.length && this.q[0].timestamp <= us) { if (this.cur) this.cur.close(); this.cur = this.q.shift(); }
         if (this.q.length || this.done) break;
-        await this.pump();
+        await this.pump(); if (this.el) return this.frameAt(s);
+        if (++guard > 4000) break;
       }
       return this.cur || this.q[0] || null;
     }
-    close() { try { this.cur && this.cur.close(); this.q.forEach(f => f.close()); this.q = []; if (this.dec && this.dec.state !== 'closed') this.dec.close(); } catch (e) {} }
+    close() { try { this.cur && this.cur.close(); this.q.forEach(f => f.close()); this.q = []; if (this.dec && this.dec.state !== 'closed') this.dec.close(); if (this.el) { this.el.removeAttribute('src'); this.el.load(); } } catch (e) {} }
   }
 
   class AReader {           // decoded sound of one clip, read window by window
@@ -7010,10 +7037,16 @@ const EXPORT = (() => {
       let fed = 0;
       while (this.idx < s.n && s.dts[this.idx] <= lim) {
         const i = this.idx++, data = await MP4.readSample(this.m.info.file, tr, i);
-        this.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(s.dts[i] * 1e6 / tr.timescale), duration: Math.round(s.durs[i] * 1e6 / tr.timescale), data }));
+        if (this.dec.state === 'closed' || this.err) break;
+        try { this.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(s.dts[i] * 1e6 / tr.timescale), duration: Math.round(s.durs[i] * 1e6 / tr.timescale), data })); } catch (x) { this.err = x; break; }
         if (++fed % 64 === 0) await new Promise(r => setTimeout(r, 0));
       }
-      await this.dec.flush(); if (this.err) throw this.err;
+      try { await this.dec.flush(); } catch (x) { this.err = this.err || x; }
+      if (this.err) {      // sound decoder stumbled: start a fresh one and carry on (a tiny moment may go quiet)
+        this.err = null; this.atries = (this.atries || 0) + 1; EXPORT.warn = EXPORT.warn || new Set(); EXPORT.warn.add(this.m.name + ' (sound)');
+        try { if (this.dec.state !== 'closed') this.dec.close(); } catch (x) {}
+        if (this.atries > 6) { this.off = true; return null; }
+        this.dec = new AudioDecoder({ output: d => this.take(d), error: e => this.err = e }); this.dec.configure({ codec: tr.codec, sampleRate: tr.sampleRate, numberOfChannels: tr.channels, description: tr.description }); }
       const sr = this.sr, N = Math.max(1, Math.round((b - a) * sr)), L = new Float32Array(N), R = new Float32Array(N);
       for (const g of this.segs) {
         const o = Math.round((g.t - a) * sr); if (o >= N || o + g.n <= 0) continue;
@@ -7081,7 +7114,7 @@ const EXPORT = (() => {
   }
 
   /* plan: { clips:[{m, in, out, start, vol}], gfx:[], sfx:[{t, id, vol, dur}], music:[{m, start, in, dur, vol, fadeIn, fadeOut}], W, H, fps, bitrate, duration } */
-  async function run(plan, sink, onProgress, signal) {
+  async function run(plan, sink, onProgress, signal) { EXPORT.warn = null;
     const { W, H, fps } = plan, OFF = plan.from || 0, total = plan.duration, nFrames = Math.max(1, Math.round(total * fps));
     const AO = !!plan.audioOnly; if (AO) plan.sfx = [];
     const vcfg = AO ? null : await pickVideoConfig(W, H, fps, plan.bitrate), acfg = AO ? null : await pickAudioConfig();
@@ -11011,7 +11044,7 @@ async function runExport(d, plan, sink, name) {
     d.querySelector('.dlg').innerHTML = `<div style="text-align:center;padding:8px 0"><div style="width:64px;height:64px;border-radius:50%;background:var(--grad);display:grid;place-items:center;margin:0 auto 14px;box-shadow:0 10px 30px #5b6cff55">
       <svg class="i" viewBox="0 0 24 24" style="width:30px;height:30px;color:#fff;stroke-width:3"><path d="m5 12 5 5 9-10"/></svg></div>
       <h2>Your video is ready</h2><div class="sub">${name} · ${fmtBytes(r.bytes)} · made in ${fmt((performance.now() - t0) / 1000, false)}</div>
-      <div class="hint">${blob ? 'It was downloaded to your Downloads folder.' : 'It was saved where you chose.'} ${r.audio === 'opus' ? '<br>Sound is in Opus format (this browser has no AAC encoder).' : ''}</div></div>
+      <div class="hint">${blob ? 'It was downloaded to your Downloads folder.' : 'It was saved where you chose.'}${EXPORT.warn && EXPORT.warn.size ? '<br>⚠ A few damaged pictures in ' + [...EXPORT.warn].join(', ').replace(/</g, '&lt;') + ' were repaired or skipped — please watch that part once.' : ''} ${r.audio === 'opus' ? '<br>Sound is in Opus format (this browser has no AAC encoder).' : ''}</div></div>
       <div class="foot" style="justify-content:center"><button class="btn pri" data-x>Done</button></div>`;
     d.locked = false; window.__lastExport = r; playSfx('success', 0.5);
   } catch (e) {
