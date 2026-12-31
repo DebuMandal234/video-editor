@@ -72,6 +72,9 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 #prompt i{position:absolute;left:0;bottom:0;height:3px;background:#facc15;width:0}
 #prompt.top i{top:0;bottom:auto}
 #followB.on{background:#7c5cff22;border-color:#7c5cff}
+.trkl{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;max-height:240px;overflow:auto}
+.trki{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px}
+.trki:hover{background:#ffffff08}.trki input{accent-color:#7c5cff}.trki span{flex:1}.trki em{font-style:normal;font-size:12px;color:var(--mut,#8a93a6)}.trki.dim{opacity:.55}
 #promptB.on{background:#facc1533;border-color:#facc15;color:#facc15}
 #pvwrap{position:relative;box-shadow:0 30px 80px #000a,0 0 0 1px #ffffff10;border-radius:10px;overflow:hidden;background:#000}
 #pv{display:block;width:100%;height:100%}
@@ -8811,70 +8814,108 @@ function pipTail(q, off, newStart) {
 }
 function rangeDelete(silent) {
   const r = ui.range; if (!r) return toast('First drag on the time ruler (top of the timeline) to select a part');
-  const { a, b } = r, L = b - a; layoutClips(); const clips = [];
-  for (const c of proj.clips) { const cs = c.start, ce = cs + clen(c);
-    const gcut = () => { const g = c.gap || 0, g0 = cs - g; return Math.max(0, g - Math.max(0, Math.min(cs, b) - Math.max(g0, a))); };   // empty space before the clip that falls in the cut goes too
-    if (ce <= a || cs >= b) { if (cs >= b && c.gap) c.gap = gcut(); clips.push(c); continue; }
-    if (cs < a) clips.push({ ...c, id: uid('c'), out: c.in + (a - cs) * SPD(c), fadeOut: 0 });
-    if (ce > b) clips.push({ ...c, id: uid('c'), gap: cs < a ? 0 : gcut(), in: c.in + (b - cs) * SPD(c), fadeIn: 0, cutMark: true }); }
-  { const L2 = b - a; for (const c of clips) void L2; }
-  proj.clips = clips;
-  if (proj.canvas) { const cv = []; for (const q of proj.canvas) { const qe = q.start + q.dur;
-      if (qe <= a) cv.push(q); else if (q.start >= b) { q.start -= L; cv.push(q); }
-      else { if (q.start < a) cv.push({ ...q, id: uid('v'), dur: a - q.start }); if (qe > b) cv.push({ ...q, id: uid('v'), start: a, dur: qe - b }); } }
-    proj.canvas = cv; }
+  const { a, b } = r; cutRange(a, b, null, 'close');
+  ui.range = null; ui.sel = null; commit(); renderProps(); updateRangeBar(); seek(a);
+  if (!silent) toast(`Removed ${fmt(b - a)} — the rest moved together`);
+}
+/* ---- choose which tracks a "Delete part" or "Insert space" affects ---- */
+const TRACK_TYPES = [['clips', '🖥 Main video (screen recording)'], ['pip', '🎥 Camera / picture-in-picture'], ['voice', '🎙 Voice / separated sound'], ['music', '🎵 Music'], ['sounds', '🔔 Sound effects'], ['gfx', '✨ Graphics & texts'], ['notes', '📝 Script notes'], ['zooms', '🔍 Zooms'], ['canvas', '🎨 Background colour'], ['marks', '📍 Marks']];
+const typeOf = (kind, o) => kind === 'clip' ? 'clips' : kind === 'pip' ? 'pip' : kind === 'music' ? (VL(o) ? 'voice' : 'music') : kind === 'sound' ? 'sounds' : kind === 'gfx' ? (o.kind === 'note' ? 'notes' : 'gfx') : kind;
+function trackChooser(box, a, b) {   // b == null: a point (insert space) — counts what is after it
+  const inR = (s, e) => b == null ? e > a : e > a && s < b;
+  const cnt = { clips: proj.clips.filter(c => inR(c.start, c.start + clen(c))).length, pip: proj.pip.filter(q => inR(q.start, q.start + q.dur)).length, voice: proj.music.filter(m => VL(m) && inR(m.start, m.start + m.dur)).length, music: proj.music.filter(m => !VL(m) && inR(m.start, m.start + m.dur)).length,
+    sounds: proj.sounds.filter(s => inR(s.start, s.start + 0.1)).length, gfx: proj.gfx.filter(g => g.kind !== 'note' && inR(g.start, g.start + g.dur)).length, notes: proj.gfx.filter(g => g.kind === 'note' && inR(g.start, g.start + g.dur)).length,
+    zooms: proj.zooms.filter(z => inR(z.start, z.start + z.dur)).length, canvas: (proj.canvas || []).filter(q => inR(q.start, q.start + q.dur)).length, marks: (proj.marks || []).filter(k => b == null ? k.t >= a : k.t > a && k.t < b).length };
+  const C = rows.cats.find(c => c.key === 'layer'), N = C ? C.n : 1, lanes = new Map();
+  for (const o of [...proj.pip, ...proj.gfx]) { const e = o.start + o.dur; if (!inR(o.start, e)) continue; const l = o.lane || 0; if (!lanes.has(l)) lanes.set(l, []); lanes.get(l).push(o); }
+  const on = new Set(TRACK_TYPES.map(t => t[0])), laneOn = new Set(lanes.keys());
+  const wrap2 = el('div', { class: 'trk' }), list = el('div', { class: 'trkl' }), lyr = el('div', { class: 'trkl' });
+  const quick = el('div', { class: 'chips', style: 'margin-bottom:8px' });
+  const draw = () => { list.innerHTML = ''; lyr.innerHTML = '';
+    for (const [k, lab] of TRACK_TYPES) { const r = el('label', { class: 'trki' + (cnt[k] ? '' : ' dim') }), cb = el('input', { type: 'checkbox' }); cb.checked = on.has(k); cb.onchange = () => { cb.checked ? on.add(k) : on.delete(k); };
+      r.append(cb, el('span', {}, lab), el('em', {}, cnt[k] ? String(cnt[k]) : '–')); list.appendChild(r); }
+    [...lanes.keys()].sort((x, y) => x - y).forEach(l => { const its = lanes.get(l), names = its.map(o => o.kind === 'note' ? '📝 ' + (o.text || 'note').slice(0, 18) : o.name || (proj.pip.includes(o) ? '🎥 Camera video' : (GFX.TYPES[o.kind] ? GFX.TYPES[o.kind].name : o.kind))).slice(0, 3).join(', ');
+      const r = el('label', { class: 'trki' }), cb = el('input', { type: 'checkbox' }); cb.checked = laneOn.has(l); cb.onchange = () => { cb.checked ? laneOn.add(l) : laneOn.delete(l); };
+      r.append(cb, el('span', {}, `Layer ${N - l}`), el('em', { style: 'max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, names + (its.length > 3 ? ` +${its.length - 3}` : ''))); lyr.appendChild(r); }); };
+  const preset = (keys, allLanes = true) => { on.clear(); keys.forEach(k => on.add(k)); laneOn.clear(); if (allLanes) lanes.forEach((_, l) => laneOn.add(l)); draw(); };
+  for (const [lab, keys] of [['Everything', TRACK_TYPES.map(t => t[0])], ['Nothing', []], ['Videos + sound', ['clips', 'pip', 'voice', 'music', 'sounds']], ['Only main video', ['clips', 'voice']], ['Only camera', ['pip']], ['Only music', ['music']], ['Only sound effects', ['sounds']], ['Only graphics & texts', ['gfx', 'zooms']], ['Everything except music', TRACK_TYPES.map(t => t[0]).filter(k => k !== 'music')]]) {
+    const bt = el('button', {}, lab); bt.onclick = () => preset(keys); quick.appendChild(bt); }
+  wrap2.append(el('div', { class: 'hint', style: 'margin:2px 0 6px' }, 'Quick choice'), quick, el('div', { class: 'hint', style: 'margin:8px 0 4px' }, 'Kinds of things (number = how many are in this part)'), list);
+  if (lanes.size) wrap2.append(el('div', { class: 'hint', style: 'margin:10px 0 4px' }, 'Layers (graphics, texts, camera videos on the layer rows)'), lyr);
+  box.appendChild(wrap2); draw();
+  const pick = (kind, o) => { const t = typeOf(kind, o); if (!on.has(t)) return false; if ((kind === 'gfx' || kind === 'pip') && lanes.size && !laneOn.has(o.lane || 0) && lanes.has(o.lane || 0)) return false; return true; };
+  pick.all = () => on.size === TRACK_TYPES.length && laneOn.size === lanes.size;
+  return pick;
+}
+/* cut [a,b] out of the chosen tracks. mode 'close' = the rest moves left to close the gap; 'keep' = leave empty space (nothing moves) */
+function cutRange(a, b, pick, mode) {
+  const L = b - a, close = mode !== 'keep', P = (k, o) => !pick || pick(k, o); layoutClips();
+  // main track: work in real times, then turn back into gaps
+  if (proj.clips.some(c => P('clip', c))) { const segs = [];
+    for (const c of proj.clips) { const cs = c.start, ce = cs + clen(c);
+      if (!P('clip', c) || ce <= a || cs >= b) { segs.push({ c, s: cs >= b && close ? cs - L : cs }); continue; }
+      if (cs < a) segs.push({ c: { ...c, id: uid('c'), out: c.in + (a - cs) * SPD(c), fadeOut: 0 }, s: cs });
+      if (ce > b) segs.push({ c: { ...c, id: uid('c'), tr: close ? c.tr : null, in: c.in + (b - cs) * SPD(c), fadeIn: 0, cutMark: close }, s: close ? a : b }); }
+    segs.sort((x, y) => x.s - y.s); let end = 0; proj.clips = segs.map(({ c, s }) => { c.gap = +Math.max(0, s - end).toFixed(3); end = Math.max(end, s) + clen(c); return c; }); }
+  if (proj.canvas) { const cv = []; for (const q of proj.canvas) { const qe = q.start + q.dur; if (!P('canvas', q) || qe <= a) { cv.push(q); continue; } if (q.start >= b) { if (close) q.start -= L; cv.push(q); continue; }
+      if (q.start < a) cv.push({ ...q, id: uid('v'), dur: a - q.start }); if (qe > b) cv.push({ ...q, id: uid('v'), start: close ? a : b, dur: qe - b }); } proj.canvas = cv; }
   const mus = [];
-  for (const m of proj.music) { const ms = m.start, me = ms + m.dur;
-    if (me <= a) { mus.push(m); continue; }
-    if (ms >= b) { m.start -= L; mus.push(m); continue; }
-    if (VL(m)) { if (ms < a) mus.push({ ...m, id: uid('m'), dur: a - ms, fadeOut: 0 }); if (me > b) mus.push({ ...m, id: uid('m'), start: a, in: m.in + (b - ms) * MR(m), dur: me - b, fadeIn: 0 }); }
+  for (const m of proj.music) { const ms = m.start, me = ms + m.dur; if (!P('music', m) || me <= a) { mus.push(m); continue; } if (ms >= b) { if (close) m.start -= L; mus.push(m); continue; }
+    if (VL(m) || !close) { if (ms < a) mus.push({ ...m, id: uid('m'), dur: a - ms, fadeOut: 0 }); if (me > b) mus.push({ ...m, id: uid('m'), start: close ? a : b, in: m.in + (b - ms) * MR(m), dur: me - b, fadeIn: 0 }); }
     else { if (ms >= a) { m.in += (b - ms) * MR(m); m.dur = me - b; m.start = a; } else m.dur -= Math.min(me, b) - a; if (m.dur > 0.2) mus.push(m); } }
   proj.music = mus;
   const pp = [];
-  for (const q of proj.pip) { const qs = q.start, qe = qs + q.dur;
-    if (qe <= a) pp.push(q); else if (qs >= b) { q.start -= L; pp.push(q); }
-    else { const A = qs < a ? { ...q, id: uid('p'), dur: a - qs } : null, B = qe > b ? pipTail(q, b - qs, a) : null;
-      if (A && B) { A.joinOut = true; B.joinIn = true; B.cutMark = true; }
-      if (A) pp.push(A); if (B) { if (!A) B.cutMark = true; pp.push(B); } } }
+  for (const q of proj.pip) { const qs = q.start, qe = qs + q.dur; if (!P('pip', q) || qe <= a) { pp.push(q); continue; } if (qs >= b) { if (close) q.start -= L; pp.push(q); continue; }
+    const A = qs < a ? { ...q, id: uid('p'), dur: a - qs } : null, B = qe > b ? pipTail(q, b - qs, close ? a : b) : null;
+    if (A && B && close) { A.joinOut = true; B.joinIn = true; B.cutMark = true; } if (A) pp.push(A); if (B) { if (!A && close) B.cutMark = true; pp.push(B); } }
   proj.pip = pp;
-  if (proj.marks) proj.marks = proj.marks.filter(k => k.t <= a + 1e-6 || k.t >= b - 1e-6).map(k => (k.t >= b - 1e-6 ? { ...k, t: +(k.t - L).toFixed(3) } : k)).filter((k, i, arr) => !arr.some((z, j) => j < i && Math.abs(z.t - k.t) < 0.05));
-  proj.gfx = proj.gfx.filter(g => !(g.start >= a - 1e-6 && g.start + g.dur <= b + 1e-6));
-  for (const g of proj.gfx) { const e = g.start + g.dur;
-    if (g.start >= b) g.start -= L; else if (g.start >= a) { g.dur = e - b; g.start = a; } else if (e > a) g.dur -= Math.min(e, b) - a; g.dur = Math.max(0.5, g.dur); }
-  proj.sounds = proj.sounds.filter(s => !(s.start >= a && s.start < b)); for (const s of proj.sounds) if (s.start >= b) s.start -= L;
-  proj.zooms = proj.zooms.filter(z => !(z.start >= a - 1e-6 && z.start + z.dur <= b + 1e-6));
-  for (const z of proj.zooms) { const e = z.start + z.dur; if (z.start >= b) z.start -= L; else if (z.start >= a) { z.dur = e - b; z.start = a; } else if (e > a) z.dur -= Math.min(e, b) - a; z.dur = Math.max(0.5, z.dur); }
-  ui.range = null; ui.sel = null; commit(); renderProps(); updateRangeBar(); seek(a);
-  if (!silent) toast(`Removed ${fmt(L)} — the rest moved together`);
+  if (proj.marks && P('marks', {})) proj.marks = proj.marks.filter(k => k.t <= a + 1e-6 || k.t >= b - 1e-6).map(k => (close && k.t >= b - 1e-6 ? { ...k, t: +(k.t - L).toFixed(3) } : k)).filter((k, i, arr) => !arr.some((z, j) => j < i && Math.abs(z.t - k.t) < 0.05));
+  const span = (list, kind, idp) => { const out = []; for (const g of list) { const e = g.start + g.dur; if (!P(kind, g) || e <= a) { out.push(g); continue; } if (g.start >= b) { if (close) g.start -= L; out.push(g); continue; }
+      if (g.start >= a - 1e-6 && e <= b + 1e-6) continue;            // wholly inside: removed
+      if (close) { if (g.start >= a) { g.dur = e - b; g.start = a; } else g.dur -= Math.min(e, b) - a; g.dur = Math.max(0.5, g.dur); out.push(g); }
+      else { if (g.start < a && e > b) { const g2 = JSON.parse(JSON.stringify(g)); g2.id = uid(idp); g2.start = b; g2.dur = e - b; g.dur = a - g.start; out.push(g, g2); } else if (g.start < a) { g.dur = Math.max(0.3, a - g.start); out.push(g); } else { g.dur = Math.max(0.3, e - b); g.start = b; out.push(g); } } }
+    return out; };
+  proj.gfx = span(proj.gfx, 'gfx', 'g'); proj.zooms = span(proj.zooms, 'zooms', 'z');
+  proj.sounds = proj.sounds.filter(s => !(P('sound', s) && s.start >= a && s.start < b)); if (close) for (const s of proj.sounds) if (P('sound', s) && s.start >= b) s.start -= L;
+}
+function deleteDialog() {
+  const r = ui.range; if (!r) return toast('First drag on the time ruler (top of the timeline) to select a part');
+  const { a, b } = r; let mode = 'close';
+  const d = modal(`<h2>Delete this part</h2><div class="sub">${fmt(a)} → ${fmt(b)} (${fmt(b - a)}). Tick what should be deleted — anything not ticked stays as it is.</div><div id="trkbox"></div>
+    <div class="field" style="margin-top:12px"><label>After deleting</label><div class="seg" id="dmode"><button data-v="close" class="on">Close the gap (the rest moves left)</button><button data-v="keep">Leave empty space (nothing moves)</button></div><div class="hint" id="dwarn" style="margin-top:6px"></div></div>
+    <div class="foot"><button class="btn" data-x>Cancel</button><button class="btn danger" id="dgo">Delete</button></div>`);
+  const pick = trackChooser(d.querySelector('#trkbox'), a, b), warn = () => { d.querySelector('#dwarn').textContent = mode === 'close' && !pick.all() ? '⚠ Only the ticked tracks move left — the others stay where they are, so they may not line up any more. “Leave empty space” keeps everything in line.' : mode === 'keep' ? 'The ticked things are removed from this part and a gap is left. Nothing else moves.' : 'Everything after the part moves left together, so it all stays in line.'; };
+  d.querySelectorAll('#dmode button').forEach(bt => bt.onclick = () => { mode = bt.dataset.v; d.querySelectorAll('#dmode button').forEach(z => z.classList.toggle('on', z === bt)); warn(); });
+  d.querySelector('#trkbox').addEventListener('change', warn); d.querySelector('#trkbox').addEventListener('click', () => setTimeout(warn, 0)); warn();
+  d.querySelector('#dgo').onclick = () => { d.close(); cutRange(a, b, pick.all() ? null : pick, mode); ui.range = null; ui.sel = null; commit(); renderProps(); updateRangeBar(); seek(a); toast(mode === 'close' ? `Removed ${fmt(b - a)} from the ticked tracks` : 'Removed — empty space left'); };
 }
 /* ---- insert empty space at the white line: everything after it moves right by the same amount ---- */
-function insertGap(t, L, what) {      // what: 'all' (videos, sounds, graphics) or 'gfx' (only graphics, texts, effects, zooms, marks)
-  t = Math.max(0, t); layoutClips(); const all = what !== 'gfx', eps = 1e-6;
-  if (all) {
-    // main track: split the clip under the line, or add to the empty space before the next clip
-    for (let i = 0; i < proj.clips.length; i++) { const c = proj.clips[i], cs = c.start, ce = cs + clen(c), g0 = cs - (c.gap || 0);
-      if (t <= cs + 0.02 && t >= g0 - eps) { c.gap = +((c.gap || 0) + L).toFixed(3); break; }
-      if (t > cs + 0.02 && t < ce - 0.02) { const b2 = { ...c, id: uid('c'), tr: null, gap: L, in: c.in + (t - cs) * SPD(c), fadeIn: 0 }; c.out = b2.in; c.fadeOut = 0; proj.clips.splice(i + 1, 0, b2); break; }
-      if (t >= ce - 0.02 && t <= ce + 0.02 && proj.clips[i + 1]) { const n = proj.clips[i + 1]; n.gap = +((n.gap || 0) + L).toFixed(3); break; } }
-    const mus = [];
-    for (const m of proj.music) { const ms = m.start, me = ms + m.dur;
-      if (ms >= t - eps) { m.start += L; mus.push(m); }
-      else if (VL(m) && me > t + 0.02) mus.push({ ...m, dur: t - ms, fadeOut: 0 }, { ...m, id: uid('m'), start: t + L, in: m.in + (t - ms) * MR(m), dur: me - t, fadeIn: 0 });
-      else mus.push(m); }
-    proj.music = mus;
-    const pp = [];
-    for (const q of proj.pip) { const qs = q.start, qe = qs + q.dur;
-      if (qs >= t - eps) { q.start += L; pp.push(q); }
-      else if (qe > t + 0.02) { const B = pipTail(q, t - qs, t + L); pp.push({ ...q, dur: t - qs }, B); }
-      else pp.push(q); }
-    proj.pip = pp;
-    for (const s2 of proj.sounds) if (s2.start >= t - eps) s2.start += L;
-  }
-  for (const g of proj.gfx) if (g.start >= t - eps) g.start += L;
-  for (const z of proj.zooms) if (z.start >= t - eps) z.start += L;
-  if (!all) for (const s2 of proj.sounds) if (s2.start >= t - eps && !s2.trFor) s2.start += L;
-  for (const q of proj.canvas || []) { if (q.start >= t - eps) q.start += L; else if (q.start + q.dur > t) q.dur += L; }    // a colour background under the line stretches over the new space
-  if (proj.marks) for (const k of proj.marks) if (k.t >= t - eps) k.t = +(k.t + L).toFixed(3);
+function insertGap(t, L, what, pick) {      // what: 'all' or 'gfx'; pick(kind, o) chooses the tracks (from the track list)
+  t = Math.max(0, t); layoutClips(); const all = what !== 'gfx', eps = 1e-6, P = (k, o) => pick ? pick(k, o) : (all || ['gfx', 'zooms', 'canvas', 'marks'].includes(k) || (k === 'sound' && !o.trFor));
+  // main track: split the clip under the line, or add to the empty space before the next clip
+  if (proj.clips.length && P('clip', proj.clips[0])) for (let i = 0; i < proj.clips.length; i++) { const c = proj.clips[i], cs = c.start, ce = cs + clen(c), g0 = cs - (c.gap || 0);
+    if (t <= cs + 0.02 && t >= g0 - eps) { c.gap = +((c.gap || 0) + L).toFixed(3); break; }
+    if (t > cs + 0.02 && t < ce - 0.02) { const b2 = { ...c, id: uid('c'), tr: null, gap: L, in: c.in + (t - cs) * SPD(c), fadeIn: 0 }; c.out = b2.in; c.fadeOut = 0; proj.clips.splice(i + 1, 0, b2); break; }
+    if (t >= ce - 0.02 && t <= ce + 0.02 && proj.clips[i + 1]) { const n = proj.clips[i + 1]; n.gap = +((n.gap || 0) + L).toFixed(3); break; } }
+  const mus = [];
+  for (const m of proj.music) { const ms = m.start, me = ms + m.dur;
+    if (!P('music', m)) mus.push(m);
+    else if (ms >= t - eps) { m.start += L; mus.push(m); }
+    else if (VL(m) && me > t + 0.02) mus.push({ ...m, dur: t - ms, fadeOut: 0 }, { ...m, id: uid('m'), start: t + L, in: m.in + (t - ms) * MR(m), dur: me - t, fadeIn: 0 });
+    else mus.push(m); }
+  proj.music = mus;
+  const pp = [];
+  for (const q of proj.pip) { const qs = q.start, qe = qs + q.dur;
+    if (!P('pip', q)) pp.push(q);
+    else if (qs >= t - eps) { q.start += L; pp.push(q); }
+    else if (qe > t + 0.02) { const B = pipTail(q, t - qs, t + L); pp.push({ ...q, dur: t - qs }, B); }
+    else pp.push(q); }
+  proj.pip = pp;
+  for (const s2 of proj.sounds) if (s2.start >= t - eps && P('sound', s2)) s2.start += L;
+  for (const g of proj.gfx) if (g.start >= t - eps && P('gfx', g)) g.start += L;
+  for (const z of proj.zooms) if (z.start >= t - eps && P('zooms', z)) z.start += L;
+  for (const q of proj.canvas || []) { if (!P('canvas', q)) continue; if (q.start >= t - eps) q.start += L; else if (q.start + q.dur > t) q.dur += L; }    // a colour background under the line stretches over the new space
+  if (proj.marks && P('marks', {})) for (const k of proj.marks) if (k.t >= t - eps) k.t = +(k.t + L).toFixed(3);
   commit(); layoutClips(); ui.dirtyTl = true; seek(t); renderProps();
   toast(`Inserted ${fmt(L)} of empty space at ${fmt(t)}`);
 }
@@ -8942,15 +8983,13 @@ function scriptDialog() {
   setTimeout(() => d.querySelector('#scTA').focus(), 30);
 }
 function gapDialog() {
-  let what = 'all';
-  const d = modal(`<h2>Insert empty space</h2><div class="sub">At the white line (${fmt(ui.t)}). Everything after it moves to the right by the same amount — nothing is cut away.</div>
+  const t0 = ui.t;
+  const d = modal(`<h2>Insert empty space</h2><div class="sub">At the white line (${fmt(t0)}). The ticked tracks move to the right by the same amount — nothing is cut away. Anything not ticked stays where it is.</div>
     <div class="field"><label>How much space (seconds)</label><input class="inp" id="gsec" type="number" min="0.1" max="600" step="0.5" value="3" style="width:140px"></div>
-    <div class="field"><label>What moves</label><div class="seg" id="gwhat"><button data-v="all" class="on">Everything</button><button data-v="gfx">Only graphics &amp; texts</button></div>
-      <div class="sub" id="gwhy" style="margin-top:6px"></div></div>
+    <div id="trkbox"></div>
     <div class="foot"><button class="btn" data-x>Cancel</button><button class="btn pri" id="ggo">Insert space</button></div>`);
-  const why = () => { d.querySelector('#gwhy').textContent = what === 'all' ? 'Screen video, camera video, voice and music after the line move too (a clip under the line is split cleanly). Background music keeps playing through.' : 'Screen video, camera video and audio stay exactly where they are. Only graphics, texts, effects, zooms and marks after the line move right.'; };
-  d.querySelectorAll('#gwhat button').forEach(b => b.onclick = () => { what = b.dataset.v; d.querySelectorAll('#gwhat button').forEach(z => z.classList.toggle('on', z === b)); why(); }); why();
-  const go = () => { const L = +d.querySelector('#gsec').value; if (!(L > 0)) return toast('Type how many seconds'); d.close(); insertGap(ui.t, Math.min(600, L), what); };
+  const pick = trackChooser(d.querySelector('#trkbox'), t0, null);
+  const go = () => { const L = +d.querySelector('#gsec').value; if (!(L > 0)) return toast('Type how many seconds'); d.close(); insertGap(t0, Math.min(600, L), 'all', pick.all() ? null : pick); };
   d.querySelector('#ggo').onclick = go; d.querySelector('#gsec').onkeydown = e => { if (e.key === 'Enter') go(); }; setTimeout(() => d.querySelector('#gsec').select(), 30);
 }
 function rangeCut() { if (!ui.range) return rangeCopy(); rangeCopy(true); rangeDelete(true); toast('Cut — move the white line where you want it and press Paste'); }
@@ -11060,14 +11099,14 @@ $('#importBig').onclick = pickFiles;
 $('#fileIn').onchange = e => { importFiles([...e.target.files].map(f => ({ file: f }))); e.target.value = ''; };
 $('#playbtn').onclick = togglePlay;
 $('#markB').onclick = () => addMark(); $('#markSelB').onclick = selectBetweenMarks; $('#tlRowH').value = Math.round(TLROW.k * 100); $('#tlRowH').oninput = e => setRowH(+e.target.value / 100); $('#gapB').onclick = gapDialog; $('#noteB').onclick = () => addNote(); $('#followB').onclick = () => setFollow(!TLFOLLOW.centre); setFollow(TLFOLLOW.centre); $('#promptB').onclick = () => { PROMPT.on = !PROMPT.on; savePrompt(); updatePrompter(); };
-$('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? rangeDelete() : deleteSel(); $('#silB').onclick = pausesDialog;
+$('#splitB').onclick = splitAt; $('#delB').onclick = () => ui.range ? deleteDialog() : deleteSel(); $('#silB').onclick = pausesDialog;
 $('#undoB').onclick = undo; $('#redoB').onclick = redo; $('#exportB').onclick = exportDialog;
 $('#zoomB').onclick = addZoom; $('#azoomB').onclick = autoZoomDialog; $('#splitScrB').onclick = splitDialog;
 { const h = $('#tlh'); h.oninput = () => { h._drag = true; ui.scroll = +h.value / 1000 * maxScroll(); ui.dirtyTl = true; }; h.onchange = () => { h._drag = false; };
   let hold = null; const go = dir => { const step = () => { ui.scroll = clamp(ui.scroll + dir * 14 * tlSpeed(), 0, maxScroll()); ui.dirtyTl = true; hold = requestAnimationFrame(step); }; step(); };
   for (const [id2, dir] of [['#tlLeft', -1], ['#tlRight', 1]]) { const b = $(id2); b.onpointerdown = e2 => { e2.preventDefault(); b.setPointerCapture(e2.pointerId); go(dir); }; b.onpointerup = b.onpointercancel = () => { cancelAnimationFrame(hold); hold = null; }; }
   const sp = $('#tlSpd'); try { sp.value = localStorage.getItem('studio-tlSpeed') || 3; } catch (e) {} sp.oninput = () => { try { localStorage.setItem('studio-tlSpeed', sp.value); } catch (e) {} }; } $('#canvasB').onclick = addCanvas;
-$('#rcutB').onclick = rangeCut; $('#rcopyB').onclick = () => rangeCopy(); $('#rdelB').onclick = () => rangeDelete();
+$('#rcutB').onclick = rangeCut; $('#rcopyB').onclick = () => rangeCopy(); $('#rdelB').onclick = () => deleteDialog();
 $('#rclrB').onclick = () => { ui.range = null; updateRangeBar(); };
 $('#rslowB').onclick = e => { const m = el('div', { class: 'menu-pop' }); for (const [lab, v] of [['🐢 0.25× (very slow)', 0.25], ['🐢 0.5× slow motion', 0.5], ['0.75× a little slow', 0.75], ['Normal speed', 1], ['⚡ 1.5× faster', 1.5], ['⚡ 2× faster', 2]]) { const b = el('button', {}, lab); b.onclick = () => { m.remove(); rangeSpeed(v); }; m.appendChild(b); } const r = e.currentTarget.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = (r.bottom + 4) + 'px'; document.body.appendChild(m); setTimeout(() => addEventListener('pointerdown', function f(ev) { if (!m.contains(ev.target)) { m.remove(); removeEventListener('pointerdown', f, true); } }, true), 0); }; $('#pasteB').onclick = paste;
 $('#prevB').onclick = () => seek(0); $('#endB').onclick = () => seek(totalDur());
@@ -11171,7 +11210,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'm' && !ctrl) addMark();
   else if (k === 'g' && !ctrl) gapDialog();
   else if (k === 'n' && !ctrl) addNote();
-  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); ui.range ? rangeDelete() : deleteSel(); }
+  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (document.querySelector('.modal')) return; ui.range ? deleteDialog() : deleteSel(); }
   else if (k === 'arrowleft') { e.preventDefault(); seek(ui.t - (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'arrowright') { e.preventDefault(); seek(ui.t + (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'home') seek(0); else if (k === 'end') seek(totalDur());
