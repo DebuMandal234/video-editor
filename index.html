@@ -8158,7 +8158,7 @@ let drag = null, dragIns = null, snapX = null;
 let tlEdgeEv = null;
 (function edgeLoop() {
   requestAnimationFrame(edgeLoop);
-  if (!drag || !tlEdgeEv) return; const r = tl.getBoundingClientRect(), x = tlEdgeEv.clientX - r.left, W = r.width; let v = 0;
+  if (!drag || !tlEdgeEv || !drag.o || !drag.moved) return;   // only when moving or stretching an item — never for the scroll bars, ruler or marks const r = tl.getBoundingClientRect(), x = tlEdgeEv.clientX - r.left, W = r.width; let v = 0;
   if (x > W - 50) v = Math.min(40, (x - (W - 50)) * 0.5 + 4); else if (x < LBL + 30 && ui.scroll > 0) v = -Math.min(40, (LBL + 30 - x) * 0.5 + 4);
   if (!v) return; const before = ui.scroll; ui.scroll = clamp(ui.scroll + v, 0, Math.max(maxScroll(), ui.scroll + Math.max(0, v))); if (ui.scroll === before) return; ui.dirtyTl = true;
   tlEdgeEv._auto = true; tl.dispatchEvent(new PointerEvent('pointermove', { clientX: tlEdgeEv.clientX, clientY: tlEdgeEv.clientY, pointerId: tlEdgeEv.pointerId, buttons: 1, bubbles: true, shiftKey: tlEdgeEv.shiftKey, altKey: tlEdgeEv.altKey }));
@@ -8238,7 +8238,7 @@ tl.addEventListener('pointerdown', e => {
   drag = { kind: h.kind, cat0: h.cat, part: h.part, o: h.o, x0: x, s0: ui.scroll, y0: y, orig: JSON.parse(JSON.stringify(h.o)), moved: false, kids: MULTI_KINDS.includes(h.kind) && h.o.id ? [...new Set([...((h.kind === 'gfx' || h.kind === 'pip') ? descendantsOf(h.o.id) : []), ...((ui.multi || []).length > 1 && ui.multi.includes(h.o.id) ? allTimed().filter(z => ui.multi.includes(z.id) && z !== h.o).flatMap(z => [z, ...(allItems().includes(z) ? descendantsOf(z.id) : [])]) : [])])].filter(z => z !== h.o).map(k => [k, k.start]) : [] };
 });
 tl.addEventListener('pointermove', e => {
-  if (drag && e.isTrusted) tlEdgeEv = { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, shiftKey: e.shiftKey, altKey: e.altKey };
+  if (drag && drag.o && e.isTrusted) tlEdgeEv = { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, shiftKey: e.shiftKey, altKey: e.altKey };
   const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (!drag) {
     const h = hitTl(x, y); tl.style.cursor = !h ? 'default' : h.kind === 'vscroll' ? 'ns-resize' : h.part === 'left' || h.part === 'right' || (h.kind === 'ruler' && ui.range && (Math.abs(x - tlX(ui.range.a)) < 7 || Math.abs(x - tlX(ui.range.b)) < 7)) ? 'ew-resize' : h.kind === 'ruler' || h.kind === 'empty' ? 'text' : 'grab';
