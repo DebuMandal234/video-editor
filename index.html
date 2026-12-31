@@ -7160,7 +7160,7 @@ const EXPORT = (() => {
     if (!AO) await mux.start();
     const mp3 = AO ? new lamejs.Mp3Encoder(2, OUT_SR, plan.kbps || 192) : null, mp3Parts = [];
 
-    const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d', { alpha: false });
+    const SAFE = !!EXPORT.safe, canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d', SAFE ? { alpha: false, willReadFrequently: true } : { alpha: false });   // safe mode: drawing done without the graphics chip
     ctx.imageSmoothingQuality = 'high';
     const vReaders = new Map(), aReaders = new Map(), pReaders = new Map(), gReaders = new Map(), gFrames = new Map(); GFX.setExportFrames(gFrames);
     const pips = plan.pips || [];
@@ -7281,9 +7281,10 @@ const EXPORT = (() => {
             GFX.drawPip(ctx, q, T - q.start, f, f ? f.displayWidth : 0, f ? f.displayHeight : 0, W, H);
           }
           { const tr = TRANS.at(plan.cuts, T); if (tr) TRANS.apply(ctx, W, H, tr.c, tr.q); }   // transitions between clips
-          const vf = new VideoFrame(canvas, { timestamp: Math.round(frame * 1e6 / fps), duration: Math.round(1e6 / fps) });
+          const vts = { timestamp: Math.round(frame * 1e6 / fps), duration: Math.round(1e6 / fps) };
+          const vf = SAFE ? new VideoFrame(ctx.getImageData(0, 0, W, H).data, { format: 'RGBA', codedWidth: W, codedHeight: H, ...vts }) : new VideoFrame(canvas, vts);
           venc.encode(vf, { keyFrame: frame % (fps * 2) === 0 }); vf.close();
-          EXPORT.stage = 'making the MP4 picture at ' + fmt(T); { const w0e = performance.now(); while (venc.encodeQueueSize > 3) { if (failure) throw failure; if (performance.now() - w0e > 15000) { const e = new Error('The video encoder stopped answering'); e.name = 'ExportStuck'; throw e; } await new Promise(r => setTimeout(r, 2)); } }
+          EXPORT.stage = 'making the MP4 picture at ' + fmt(T); { const w0e = performance.now(); while (venc.encodeQueueSize > 3) { if (failure) throw failure; if (performance.now() - w0e > 15000) { const on = (plan.gfx || []).filter(g => T >= g.start && T <= g.start + g.dur && g.kind !== 'note').map(g => (GFX.TYPES[g.kind] || {}).name || g.kind); const e = new Error('The video encoder stopped answering at ' + fmt(T) + (on.length ? '. On screen then: ' + on.join(', ') : '')); e.name = 'ExportStuck'; e.at = T; throw e; } await new Promise(r => setTimeout(r, 2)); } }
           if (frame % 15 === 0) {
             EXPORT.stage = 'writing the file'; await W8(chain);
             const el = (performance.now() - t0) / 1000, p = (frame + 1) / nFrames;
