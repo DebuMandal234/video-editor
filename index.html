@@ -7422,7 +7422,7 @@ function selected() {
   const arr = { clip: proj.clips, gfx: proj.gfx, sound: proj.sounds, music: proj.music, pip: proj.pip, zoom: proj.zooms, canvas: proj.canvas }[s.type];
   return arr ? arr.find(x => x.id === s.id) || null : null;
 }
-function select(type, id, keepMulti) { if (!keepMulti) ui.multi = []; if (!type || type !== 'clip' || id !== ui.posEdit) ui.posEdit = null; ui.sel = type ? { type, id } : null; if (!type || type !== 'clip' || id !== ui.cropEdit) ui.cropEdit = null; if (!type || type !== 'pip' || id !== ui.pipInside) ui.pipInside = null; renderProps(); dirty(); }
+function select(type, id, keepMulti) { if (!keepMulti) ui.multi = []; ui.markSel = null; if (!type || type !== 'clip' || id !== ui.posEdit) ui.posEdit = null; ui.sel = type ? { type, id } : null; if (!type || type !== 'clip' || id !== ui.cropEdit) ui.cropEdit = null; if (!type || type !== 'pip' || id !== ui.pipInside) ui.pipInside = null; renderProps(); dirty(); }
 function dirty() { ui.dirtyPv = ui.dirtyTl = true; }
 
 /* ---------------- undo / redo / autosave ---------------- */
@@ -8130,9 +8130,15 @@ function drawTimeline() {
     for (let k = 1; k < 5; k++) { const xx = Math.round(tlX(t + step * k / 5)) + 0.5; c.fillStyle = '#262a35'; c.fillRect(xx, RUL - 5, 1, 5); }
   }
   for (const k of proj.marks || []) { const mx = Math.round(tlX(k.t)) + 0.5; if (mx < LBL || mx > W) continue;
-    c.fillStyle = k.col || '#facc15'; c.globalAlpha = 0.5; c.fillRect(mx - 0.5, RUL, 1.5, H - RUL); c.globalAlpha = 1;
-    c.beginPath(); c.moveTo(mx, RUL); c.lineTo(mx - 7, RUL - 9); c.lineTo(mx - 7, 2); c.lineTo(mx + 30, 2); c.lineTo(mx + 30, RUL - 9); c.lineTo(mx + 7, RUL - 9); c.closePath(); c.fill();
-    c.fillStyle = '#1a1300'; c.font = '700 10.5px Segoe UI, system-ui'; c.textBaseline = 'middle'; c.fillText(k.name || '📍', mx - 4, (RUL - 9) / 2 + 2); }
+    const kc = k.col || '#facc15', sel = ui.markSel === k.id; c.font = '700 10.5px Segoe UI, system-ui'; const fw = Math.max(30, Math.min(140, c.measureText(k.name || '📍').width + 10)); k._w = fw;
+    c.fillStyle = kc; c.globalAlpha = sel ? 0.9 : 0.5; c.fillRect(mx - 0.5, RUL, sel ? 2 : 1.5, H - RUL); c.globalAlpha = 1;
+    c.beginPath(); c.moveTo(mx, RUL); c.lineTo(mx - 7, RUL - 9); c.lineTo(mx - 7, 2); c.lineTo(mx + fw, 2); c.lineTo(mx + fw, RUL - 9); c.lineTo(mx + 7, RUL - 9); c.closePath(); c.fill();
+    if (sel) { c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke(); }
+    const lum = (() => { const h2 = kc.replace('#', ''); if (h2.length < 6) return 1; const n = parseInt(h2.slice(0, 6), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255; })();
+    c.fillStyle = lum > 0.55 ? '#1a1300' : '#ffffff'; c.textBaseline = 'middle'; c.save(); c.beginPath(); c.rect(mx - 6, 0, fw + 5, RUL); c.clip(); c.fillText(k.name || '📍', mx - 4, (RUL - 9) / 2 + 2); c.restore();
+    if (k.note && TLMARKNOTES.on) { const tx = (k.note || '').replace(/\s+/g, ' ').trim(), short = tx.length > 40 ? tx.slice(0, 40) + '…' : tx; c.font = '600 11px Segoe UI, system-ui'; const tw = c.measureText(short).width + 12;
+      c.globalAlpha = 0.92; c.fillStyle = kc; rrect(c, mx + 3, RUL + 3, tw, 17, 5); c.fill(); c.globalAlpha = 1; c.fillStyle = lum > 0.55 ? '#1a1300' : '#ffffff'; c.fillText(short, mx + 9, RUL + 12); }
+  }
   if (ui.range) {
     const ra = tlX(ui.range.a), rb = tlX(ui.range.b);
     c.fillStyle = 'rgba(34,211,238,0.13)'; c.fillRect(ra, RUL, rb - ra, H - RUL);
@@ -8159,6 +8165,7 @@ function drawTimeline() {
 let drag = null, dragIns = null, snapX = null;
 // while dragging or stretching something near the left/right edge, the timeline keeps scrolling by itself
 let tlEdgeEv = null;
+tl.addEventListener('contextmenu', e => { const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (y < RUL && (proj.marks || []).some(k => x >= tlX(k.t) - 8 && x <= tlX(k.t) + (k._w || 30) + 1)) e.preventDefault(); });
 (function edgeLoop() {
   requestAnimationFrame(edgeLoop);
   if (!drag || !tlEdgeEv || !drag.o || !drag.moved) return;   // only when moving or stretching an item — never for the scroll bars, ruler or marks const r = tl.getBoundingClientRect(), x = tlEdgeEv.clientX - r.left, W = r.width; let v = 0;
@@ -8189,8 +8196,30 @@ function hitTl(x, y) {
 function cutMarkAt(c, x, y, h) {    // a small red scissors where a part was deleted and the two sides were joined
   c.save(); c.fillStyle = '#ef4444'; c.fillRect(x - 1, y, 2.5, h); c.beginPath(); c.arc(x + 0.25, y + 8, 7, 0, 7); c.fill();
   c.fillStyle = '#fff'; c.font = '700 9px Segoe UI, system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('✂', x + 0.25, y + 8.5); c.restore(); }
+const TLMARKNOTES = (() => { try { return { on: true, ...JSON.parse(localStorage.getItem('se_marknotes') || '{}') }; } catch (e) { return { on: true }; } })();
+const MARK_COLS = ['#facc15', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#3b82f6', '#06b6d4', '#22c55e', '#ffffff', '#64748b'];
+function deleteMark(k) { proj.marks = (proj.marks || []).filter(z => z !== k); if (ui.markSel === k.id) ui.markSel = null; commit(); ui.dirtyTl = true; renderProps(); toast('Mark deleted'); }
+function markPanel(p, head, k) {
+  head('📍', 'Mark ' + (k.name || ''), 'At ' + fmt(k.t) + ' · only for you, never in the video');
+  const nm = el('input', { class: 'inp', value: k.name || '' }); nm.oninput = () => { k.name = nm.value.slice(0, 24); ui.dirtyTl = true; }; nm.onchange = () => commit(); p.appendChild(F('Name on the flag', nm));
+  const ta = el('textarea', { class: 'inp', rows: 4, placeholder: 'A note for this point — e.g. “cut the cough here”, “add zoom”, “start of part 2”…' }); ta.value = k.note || ''; ta.oninput = () => { k.note = ta.value; ui.dirtyTl = true; }; ta.onchange = () => commit(); p.appendChild(F('Footnote', ta));
+  { const w = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }); for (const c2 of MARK_COLS) { const b = el('button', { class: 'btn', title: c2, style: `width:30px;height:30px;min-width:0;padding:0;border-radius:50%;background:${c2};border:3px solid ${(k.col || '#facc15') === c2 ? '#fff' : 'transparent'}` }); b.onclick = () => { k.col = c2; commit(); ui.dirtyTl = true; renderProps(); }; w.appendChild(b); }
+    const cp = el('input', { type: 'color', value: k.col || '#facc15', title: 'Any colour' }); cp.oninput = () => { k.col = cp.value; ui.dirtyTl = true; }; cp.onchange = () => { commit(); renderProps(); }; w.appendChild(cp); p.appendChild(F('Colour', w)); }
+  const r = el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' });
+  r.append(el('button', { class: 'btn', onclick: () => seek(k.t) }, '⏵ Go to it'), el('button', { class: 'btn', onclick: () => { k.t = +ui.t.toFixed(3); proj.marks.sort((a, b) => a.t - b.t); commit(); ui.dirtyTl = true; renderProps(); } }, '⇥ Move here'),
+    el('button', { class: 'btn danger', onclick: () => deleteMark(k) }, '🗑 Delete mark'));
+  p.appendChild(r);
+  p.appendChild(F('', (() => { const b = el('button', { class: 'btn' + (TLMARKNOTES.on ? ' pri' : '') }, TLMARKNOTES.on ? '👁 Footnotes shown on the timeline' : '🙈 Footnotes hidden on the timeline'); b.onclick = () => { TLMARKNOTES.on = !TLMARKNOTES.on; try { localStorage.setItem('se_marknotes', JSON.stringify(TLMARKNOTES)); } catch (e) {} ui.dirtyTl = true; renderProps(); }; return b; })()));
+  const ks = (proj.marks || []).slice().sort((a, b) => a.t - b.t);
+  if (ks.length > 1) { p.appendChild(el('div', { class: 'h', style: 'margin-top:16px' }, 'All marks'));
+    for (const z of ks) { const row = el('div', { class: 'row', style: `gap:8px;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer;${z === k ? 'background:#ffffff12' : ''}` });
+      row.append(el('span', { style: `width:12px;height:12px;border-radius:50%;background:${z.col || '#facc15'};flex:none` }), el('b', { style: 'min-width:38px' }, z.name || '📍'), el('span', { class: 'hint', style: 'min-width:60px' }, fmt(z.t)), el('span', { style: 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px' }, (z.note || '').replace(/</g, '&lt;')));
+      const del = el('button', { class: 'btn ghost', title: 'Delete', style: 'padding:2px 8px' }, '✕'); del.onclick = ev => { ev.stopPropagation(); deleteMark(z); }; row.appendChild(del);
+      row.onclick = () => { ui.markSel = z.id; seek(z.t); renderProps(); ui.dirtyTl = true; }; p.appendChild(row); }
+    p.appendChild(el('button', { class: 'btn danger', style: 'margin-top:8px', onclick: () => { proj.marks = []; ui.markSel = null; commit(); ui.dirtyTl = true; renderProps(); toast('All marks deleted'); } }, 'Delete all marks')); }
+}
 function addMark(t = ui.t) { proj.marks = proj.marks || []; t = +t.toFixed(3); if (proj.marks.some(k => Math.abs(k.t - t) < 0.05)) return toast('There is already a mark here');
-  const n = proj.marks.length + 1; proj.marks.push({ id: uid('k'), t, name: 'M' + n }); proj.marks.sort((p, q) => p.t - q.t); proj.marks.forEach((k, i) => { if (/^M\d+$/.test(k.name)) k.name = 'M' + (i + 1); });
+  const n = proj.marks.length + 1, nk = { id: uid('k'), t, name: 'M' + n, col: MARK_COLS[(n - 1) % 8] }; proj.marks.push(nk); ui.sel = null; ui.multi = []; ui.markSel = nk.id; setTimeout(renderProps, 0); proj.marks.sort((p, q) => p.t - q.t); proj.marks.forEach((k, i) => { if (/^M\d+$/.test(k.name)) k.name = 'M' + (i + 1); });
   commit(); ui.dirtyTl = true; toast('📍 Mark added at ' + fmt(t) + ' — add another one, then press “Select between marks”'); }
 function selectBetweenMarks() { const ks = (proj.marks || []).map(k => k.t).sort((p, q) => p - q); if (ks.length < 2) return toast('Add two marks first: put the white line at the start and press 📍 Mark (or M), then at the end');
   let a = null, b = null; for (let i = 0; i < ks.length - 1; i++) if (ui.t >= ks[i] - 0.01 && ui.t <= ks[i + 1] + 0.01) { a = ks[i]; b = ks[i + 1]; break; }
@@ -8215,8 +8244,8 @@ tl.addEventListener('pointerdown', e => {
   const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let h = hitTl(x, y);
   if (!h) return; tl.setPointerCapture(e.pointerId);
   if (h.kind === 'vscroll') { const sb = rows.sb; if (y < sb.y || y > sb.y + sb.h) ui.vs = clamp((y - RUL - sb.h / 2) / (sb.trackH - sb.h) * maxVs(), 0, maxVs()); drag = { kind: 'vscroll', y0: y, v0: ui.vs }; ui.dirtyTl = true; return; }
-  if (h.kind === 'ruler') { const k = (proj.marks || []).find(k => x >= tlX(k.t) - 8 && x <= tlX(k.t) + 31);
-    if (k) { if (e.detail >= 2 || e.button === 2) { proj.marks = proj.marks.filter(z => z !== k); commit(); ui.dirtyTl = true; toast('Mark removed'); return; }
+  if (h.kind === 'ruler') { const k = (proj.marks || []).find(k => x >= tlX(k.t) - 8 && x <= tlX(k.t) + (k._w || 30) + 1);
+    if (k) { if (e.button === 2) { deleteMark(k); return; }
       drag = { kind: 'mark', k, x0: x, moved: false }; return; } }
   if (h.kind === 'ruler' && ui.range) {
     for (const k of ['a', 'b']) if (Math.abs(x - tlX(ui.range[k])) < 7) { drag = { kind: 'redge', k }; return; }
@@ -8301,7 +8330,7 @@ tl.addEventListener('pointermove', e => {
   dirty();
 });
 tl.addEventListener('pointerup', () => {
-  if (drag && drag.kind === 'mark') { if (drag.moved) { proj.marks.sort((p, q) => p.t - q.t); commit(); } else seek(drag.k.t); drag = null; ui.dirtyTl = true; return; }
+  if (drag && drag.kind === 'mark') { if (drag.moved) { proj.marks.sort((p, q) => p.t - q.t); commit(); } else { seek(drag.k.t); } ui.sel = null; ui.multi = []; ui.markSel = drag.k.id; renderProps(); drag = null; ui.dirtyTl = true; return; }
   if (drag && drag.kind === 'rscrub' && !drag.ranged && ui.range) { ui.range = null; updateRangeBar(); }
   if (ui.range && ui.range.b - ui.range.a < 0.04) { ui.range = null; updateRangeBar(); }
   if (drag && drag.kind === 'clip' && drag.part === 'body' && drag.moved && drag.toLayer != null) {   // main clip → picture-in-picture layer
@@ -9468,6 +9497,7 @@ function listEditor(o, key, cols, opts = {}) {
 function renderProps() {
   const p = $('#propPane'); p.innerHTML = ''; const o = selected(), t = ui.sel && ui.sel.type;
   const head = (icon, title, sub) => p.appendChild(el('div', { class: 'ptitle' }, `<div class="pi">${icon}</div><div><b>${title}</b><span>${sub}</span></div>`));
+  if (ui.markSel && !o) { const mk = (proj.marks || []).find(z => z.id === ui.markSel); if (mk) { markPanel(p, head, mk); return; } ui.markSel = null; }
   ui.multi = (ui.multi || []).filter(id => allTimed().some(z => z.id === id));
   if (ui.multi.length > 1) { multiPanel(p, head); return; }
   if (!o) {
@@ -11210,7 +11240,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'm' && !ctrl) addMark();
   else if (k === 'g' && !ctrl) gapDialog();
   else if (k === 'n' && !ctrl) addNote();
-  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (document.querySelector('.modal')) return; ui.range ? deleteDialog() : deleteSel(); }
+  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (document.querySelector('.modal')) return; const mk = ui.markSel && (proj.marks || []).find(z => z.id === ui.markSel); if (mk && !ui.sel) deleteMark(mk); else ui.range ? deleteDialog() : deleteSel(); }
   else if (k === 'arrowleft') { e.preventDefault(); seek(ui.t - (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'arrowright') { e.preventDefault(); seek(ui.t + (e.shiftKey ? 1 : 1 / fps0())); }
   else if (k === 'home') seek(0); else if (k === 'end') seek(totalDur());
